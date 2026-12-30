@@ -7,6 +7,8 @@ export const CONTAINER_PORT = 3000;
 export interface EnvBinding {
   name: string;
   from: string;
+  /** Used when the variable is not set. Without one, compose refuses to start. */
+  fallback?: string;
 }
 
 export interface ComposeService {
@@ -37,7 +39,10 @@ export function composeText(opts: { project: string; services: ComposeService[] 
       NATE_DATA_DIR: "/data",
       // Optional. Set it to the public https address when a proxy is in front, so workflow callbacks use it.
       WORKFLOW_LOCAL_BASE_URL: `\${${service.publicUrlEnv}:-}`,
-      ...Object.fromEntries(service.env.map((binding) => [binding.name, `\${${binding.from}:?Set ${binding.from} in the project .env file.}`])),
+      ...Object.fromEntries(service.env.map((binding) => [
+        binding.name,
+        binding.fallback === undefined ? `\${${binding.from}:?Set ${binding.from} in the project .env file.}` : `\${${binding.from}:-${binding.fallback}}`,
+      ])),
     },
     volumes: [
       `${service.assistant}_workflow:/app/.eve/.workflow-data`,

@@ -32,7 +32,7 @@ const model = mockModel(({ lastUserMessage, messages, toolResults }) => {
   const key = `process.env[${q(model.apiKeyEnv ?? (model.provider === "anthropic" ? "ANTHROPIC_API_KEY" : "MODEL_API_KEY"))}]`;
   return model.provider === "anthropic"
     ? `import { createAnthropic } from "@ai-sdk/anthropic";\nconst model = createAnthropic({ apiKey: ${key} })(${q(model.name)});`
-    : `import { createOpenAICompatible } from "@ai-sdk/openai-compatible";\nconst model = createOpenAICompatible({ name: "model", baseURL: ${q(model.baseUrl)}, apiKey: ${key}, includeUsage: true })(${q(model.name)});`;
+    : `import { createOpenAICompatible } from "@ai-sdk/openai-compatible";\nconst model = createOpenAICompatible({ name: "model", baseURL: process.env.MODEL_BASE_URL || ${q(model.baseUrl)}, apiKey: ${key}, includeUsage: true })(${q(model.name)});`;
 }
 
 function instructions(config: CompiledAssistant, purpose: string, authored: string): string {

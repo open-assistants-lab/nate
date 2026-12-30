@@ -280,6 +280,18 @@ describe("planServices", () => {
   });
 });
 
+describe("addresses on this machine", () => {
+  it("are translated for the container, and can be set for the server only", async (t) => {
+    const root = await releaseProject();
+    t.after(() => removeProject(root));
+    const system = join(root, "systems/shop.yaml");
+    await writeFile(system, (await readFile(system, "utf8")).replace(/baseUrl: .*/, "baseUrl: http://127.0.0.1:4010/api"));
+    await createRelease(root);
+    const compose = YAML.parse(await readFile(join((await buildPackage(root)).dir, "compose.yaml"), "utf8")) as { services: Record<string, { environment: Record<string, string> }> };
+    assert.equal(compose.services.stock_checker!.environment.NATE_SHOP_BASE_URL, "${NATE_SHOP_DEPLOYED_BASE_URL:-http://host.docker.internal:4010/api}");
+  });
+});
+
 describe("vendor telemetry", () => {
   it("is off in the image before anything of Eve's runs", async (t) => {
     const root = await releaseProject();

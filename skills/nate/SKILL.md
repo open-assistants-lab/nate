@@ -31,7 +31,7 @@ nate check
 - `connect` adds reads only. Add a change by name: `--write setPrice`.
 - Read `systems/<id>.yaml` after connecting, and remove what staff should not see or send. This is the most common mistake. `response.fields` limits what comes back; `inputs` limits what can be sent. A confidential value such as cost often appears in both.
 - For one person, narrow further with `--field` on `nate allow`.
-- An API on your own machine is `http://127.0.0.1:<port>` while you try things, but a container must reach it as `http://host.docker.internal:<port>`. Set `NATE_<SYSTEM>_BASE_URL` for one environment without editing the file.
+- An API on your own machine works as `http://127.0.0.1:<port>` both locally and once deployed: Nate translates the address for the container. If the server should use a different address, set `NATE_<SYSTEM>_DEPLOYED_BASE_URL` in `.env`.
 - A change (write) can belong to only one assistant. Reads can be shared.
 - Write `assistants/<id>/instructions.md` in the business's own words: what counts as late, what to say when something is missing, what to leave to a person.
 

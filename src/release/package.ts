@@ -87,7 +87,7 @@ export async function buildPackage(root: string, outDir?: string): Promise<Built
     });
   }
 
-  const requiredEnv = [...new Set(composeServices.flatMap((service) => service.env.map((binding) => binding.from)))].sort();
+  const requiredEnv = [...new Set(composeServices.flatMap((service) => service.env.filter((binding) => binding.fallback === undefined).map((binding) => binding.from)))].sort();
   await writeFileAtomic(join(dir, "compose.yaml"), composeText({ project: composeProject, services: composeServices }));
   await writeFileAtomic(join(dir, ".env.example"), envExampleText(requiredEnv));
   await writeFileAtomic(join(dir, "access", "people.yaml"), people);
@@ -167,6 +167,13 @@ function assistantEnv(project: Project, assistant: string, config: CompiledAssis
   for (const env of [...new Set(config.actions.flatMap((action) => (action.auth.type === "none" ? [] : [action.auth.env])))].sort()) {
     add(env);
   }
+  // Local runs use the address as written. The container gets its own, which .env can replace.
+  const addresses: [string, string][] = [...new Set(config.actions.map((action) => action.system))].sort()
+    .map((id) => [`NATE_${id.toUpperCase()}`, project.systems[id]!.file.baseUrl]);
+  if (project.nate.model.baseUrl !== undefined) addresses.push(["MODEL", project.nate.model.baseUrl]);
+  for (const [prefix, url] of addresses) {
+    bindings.set(`${prefix}_BASE_URL`, { name: `${prefix}_BASE_URL`, from: `${prefix}_DEPLOYED_BASE_URL`, fallback: fromContainer(url) });
+  }
   if (project.assistants[assistant]!.file.channels.telegram !== undefined) {
     // Several bots each need their own token, so their variables carry the assistant's name.
     const prefix = several ? `${envPrefix(assistant)}_` : "";
@@ -190,6 +197,14 @@ async function writePackageLock(appDir: string, assistant: string, warnings: str
     warnings.push(`npm could not write package-lock.json for ${assistant}, so its image will run npm install instead of npm ci. Run "npm install --package-lock-only --ignore-scripts" in ${appDir} to see why.`);
     return false;
   }
+}
+
+/** Inside a container, 127.0.0.1 is the container. The server itself is host.docker.internal. */
+function fromContainer(address: string): string {
+  const url = new URL(address);
+  if (!["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) return address;
+  url.hostname = "host.docker.internal";
+  return url.href.replace(/\/$/, address.endsWith("/") ? "/" : "");
 }
 
 /** The name prefix for an assistant's own variables: stock_checker becomes STOCK_CHECKER. */
