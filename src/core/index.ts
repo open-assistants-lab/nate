@@ -1,3 +1,16 @@
+export {
+  accessMatrix,
+  addPerson,
+  allow,
+  type AccessRow,
+  type AddPersonOptions,
+  type AllowOptions,
+  type GrantChange,
+  loadPeopleFile,
+  revoke,
+  type RevokeOptions,
+} from "./access.ts";
+export { checkProject, type CheckResult, type Finding } from "./check.ts";
 export { connectSystem, type ConnectOptions, type ConnectResult } from "./connect.ts";
 export { ProjectError } from "./errors.ts";
 export {

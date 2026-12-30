@@ -115,6 +115,11 @@ export async function revoke(root: string, opts: RevokeOptions): Promise<GrantCh
   return { before: before[opts.person]?.grants ?? [], after: after[opts.person]?.grants ?? [] };
 }
 
+/** Reads and validates people.yaml. Errors name the file and the key, and say what to do. */
+export async function loadPeopleFile(root: string): Promise<People> {
+  return validPeople(await readPeople(peopleFile(root)), peopleFile(root), "Fix the key named above, then try again.");
+}
+
 /** One row per grant, with the action's effect and the assistants that list it. */
 export function accessMatrix(project: Project, people: People): AccessRow[] {
   const rows: AccessRow[] = [];
@@ -154,12 +159,12 @@ async function changePeople(
 ): Promise<{ before: People; after: People }> {
   const file = peopleFile(root);
   const text = await readPeople(file);
-  const before = validPeople(text, file);
+  const before = validPeople(text, file, "Fix the key named above, then try again.");
   const doc = parseDocument(text);
   // Nothing is written when the change is a no-op, so the file keeps its exact formatting.
   if (!change(doc, before)) return { before, after: before };
   const next = doc.toString();
-  const after = validPeople(next, file);
+  const after = validPeople(next, file, "Fix the key named above. Nothing was changed.");
   await writeFileAtomic(file, next);
   return { before, after };
 }
@@ -178,15 +183,12 @@ async function readPeople(file: string): Promise<string> {
   }
 }
 
-function validPeople(text: string, file: string): People {
+function validPeople(text: string, file: string, hint: string): People {
   try {
     return parsePeople(text);
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
-    throw new ProjectError(`${file}: ${reason}`, {
-      file,
-      hint: "Fix the value named above. Nothing was changed.",
-    });
+    throw new ProjectError(`${file}: ${reason}`, { file, hint });
   }
 }
 

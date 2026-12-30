@@ -1,6 +1,6 @@
 import { join } from "node:path";
-import { loadProject, ProjectError, type TestCase } from "../core/index.ts";
-import { loadPeople, ReceiptLog, type Receipt } from "../runtime/index.ts";
+import { loadPeopleFile, loadProject, ProjectError, type TestCase } from "../core/index.ts";
+import { ReceiptLog, type Receipt } from "../runtime/index.ts";
 import { Conversation, type RunningApp } from "./local.ts";
 
 export interface CaseResult {
@@ -34,7 +34,7 @@ export async function runTests(opts: { root: string; assistant: string; app: Run
       hint: known.length > 0 ? `Assistants in this project: ${known.join(", ")}.` : "This project has no assistants yet.",
     });
   }
-  const people = await loadPeople(join(opts.root, "people.yaml"));
+  const people = await loadPeopleFile(opts.root);
   const receipts = new ReceiptLog(join(opts.app.dataDir, "receipts.jsonl"));
 
   const cases: CaseResult[] = [];
@@ -112,8 +112,8 @@ export function judgeCase(expect: TestCase["expect"], observed: Observed): strin
     problems.push("expected a denial, but the guard did not refuse anything.");
   }
   if (expect.denied === false && denied.length > 0) {
-    const refused = denied.map((receipt) => `${receipt.action} (${receipt.reason ?? "no reason"})`).join(", ");
-    problems.push(`expected no denial, but the guard refused a call: ${refused}.`);
+    const refused = denied.map((receipt) => `${receipt.action}: ${receipt.reason ?? "no reason was recorded"}`).join("; ");
+    problems.push(`expected no denial, but the guard refused a call. ${refused}`);
   }
   if (expect.asksToConfirm === true && !observed.confirmAsked) {
     problems.push("expected the assistant to ask for confirmation, but it did not.");

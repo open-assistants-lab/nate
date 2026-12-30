@@ -45,7 +45,7 @@ describe("judgeCase", () => {
   it("checks denied in both directions", () => {
     assert.deepEqual(judge({ denied: true }, { receipts: [usedCounts] }), ["expected a denial, but the guard did not refuse anything."]);
     assert.deepEqual(judge({ denied: true }, { receipts: [deniedPrice] }), []);
-    assert.deepEqual(judge({ denied: false }, { receipts: [deniedPrice] }), ["expected no denial, but the guard refused a call: stock.set_price (no grant)."]);
+    assert.deepEqual(judge({ denied: false }, { receipts: [deniedPrice] }), ["expected no denial, but the guard refused a call. stock.set_price: no grant"]);
   });
 
   it("checks asksToConfirm in both directions", () => {
