@@ -51,13 +51,16 @@ export async function findProjectRoot(from: string): Promise<string> {
   }
 }
 
-/** Loads and checks every file of a project. People are checked only for existence. */
-export async function loadProject(root: string): Promise<Project> {
+/**
+ * Loads and checks every file of a project. People are checked only for existence.
+ * A release snapshot has no people.yaml by design, so it loads with `requirePeople: false`.
+ */
+export async function loadProject(root: string, options: { requirePeople?: boolean } = {}): Promise<Project> {
   const projectRoot = resolve(root);
   const nate = await parseYamlFile(join(projectRoot, "nate.yaml"), NateFileSchema);
 
   const peopleFile = join(projectRoot, "people.yaml");
-  if (!(await isFile(peopleFile))) {
+  if (options.requirePeople !== false && !(await isFile(peopleFile))) {
     throw new ProjectError(`${peopleFile} does not exist.`, {
       file: peopleFile,
       hint: "Create it with `people: {}`, then add the people who may use each assistant."
