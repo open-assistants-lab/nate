@@ -1,5 +1,7 @@
 import type { CompiledAction } from "./types.ts";
 
+export const NOT_FOUND = "not found or not permitted";
+
 export type FilterResult = { ok: true; data: unknown } | { ok: false; reason: string };
 
 /**
@@ -15,6 +17,9 @@ export function filterResponse(
   const allowed = allowedFields(action, fields);
   const scopeField = action.response.scopeField;
   const itemsPath = action.response.items;
+  if (scopes !== "*" && scopeField === undefined && action.response.systemChecksScope !== true) {
+    return withhold(`The reply to ${action.id} does not say which scope it belongs to, so it cannot be checked. Set response.scopeField, or response.systemChecksScope if the business system limits it.`);
+  }
   if (itemsPath === undefined) return filterRecord(body, scopes, scopeField, allowed);
 
   const rows = itemsPath === "" ? body : valueAt(body, itemsPath);
@@ -47,7 +52,7 @@ function filterRecord(
   if (scopes !== "*" && scopeField !== undefined) {
     const scope = scopeValue(body, scopeField);
     if (scope === undefined) return withhold(`The response has no ${scopeField} value. Nothing was returned.`);
-    if (!scopes.includes(scope)) return { ok: false, reason: "not found or not permitted" };
+    if (!scopes.includes(scope)) return { ok: false, reason: NOT_FOUND };
   }
   return { ok: true, data: pick(body, allowed) };
 }

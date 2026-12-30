@@ -27,7 +27,7 @@ export interface Operation {
 }
 
 const LISTED_METHODS = ["get", "put", "post", "patch", "delete"] as const;
-const IGNORED_HEADERS = new Set(["authorization", "accept", "content-type"]);
+const IGNORED_HEADERS = new Set(["authorization", "accept", "content-type", "idempotency-key"]);
 
 export function parseOpenApi(text: string): OpenApiDoc {
   const root = parseDescriptionText(text);
@@ -365,6 +365,8 @@ function inlineSchema(node: unknown, walk: Walk): JsonSchema {
 function convertKeywords(node: Record<string, unknown>, walk: Walk): JsonSchema {
   const out: JsonSchema = {};
   for (const [key, value] of Object.entries(node)) {
+    // Sample values can be real data, and the model would read them as facts.
+    if (key === "example" || key === "examples") continue;
     if (key === "properties" && isObject(value)) {
       out[key] = Object.fromEntries(Object.entries(value).map(([name, child]) => [name, inlineSchema(child, walk)]));
     } else if ((key === "allOf" || key === "oneOf" || key === "anyOf" || key === "prefixItems") && Array.isArray(value)) {

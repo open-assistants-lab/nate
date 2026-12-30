@@ -111,6 +111,9 @@ export async function connectSystem(root: string, opts: ConnectOptions): Promise
     added.push({ action: id, effect });
     warnings.push(...operation.warnings.map((warning) => `${id}: ${warning}`));
     if (built.action.scopeParam !== undefined) scopedActions += 1;
+    if (!isWrite && built.action.scopeParam !== undefined && built.action.response?.scopeField === undefined) {
+      warnings.push(`${id}: the reply has no ${built.action.scopeParam} to check, so people limited to a scope get nothing. Set response.scopeField, or response.systemChecksScope: true if the business system limits the reply itself.`);
+    }
     if (built.action.scopeParam === undefined && built.action.response?.scopeField === undefined) {
       warnings.push(`${id} has no scope input or scope field, so only people with scopes: "*" can use it.`);
     }

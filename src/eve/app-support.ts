@@ -47,11 +47,17 @@ async function currentPerson(auth: SessionAuthContext | null | undefined): Promi
   return { id };
 }
 
+/** Text with line breaks or invisible characters is quoted and escaped, so it cannot pass for another line. */
+function visible(value: unknown): string {
+  const plain = typeof value === "string" && value !== "" && value.trim() === value && !/[\p{C}\p{Zl}\p{Zp}]/u.test(value);
+  if (plain) return value as string;
+  return JSON.stringify(value).replace(/[\p{C}\p{Zl}\p{Zp}]/gu, (c) => `\\u{${c.codePointAt(0)!.toString(16)}}`);
+}
+
 /** Every value that will be sent, so the person confirms the change and not a summary of it. */
 export function describeChange(action: CompiledAction, input: unknown): string {
-  const lines = Object.entries((input ?? {}) as Record<string, unknown>)
-    .map(([key, value]) => `${key}: ${typeof value === "string" ? value : JSON.stringify(value)}`);
-  return [`${action.description}`, ...lines].join("\n");
+  const lines = Object.entries((input ?? {}) as Record<string, unknown>).map(([key, value]) => `${key}: ${visible(value)}`);
+  return [`${action.description} (${action.id})`, ...lines].join("\n");
 }
 
 export function nateTool(config: CompiledAssistant, actionId: string) {
@@ -146,7 +152,7 @@ export function nateTelegramChannel(config: CompiledAssistant, botUsername: stri
     },
     async sessionKey({ defaultKey, message }) {
       const person = await find(message.from?.id);
-      return person === undefined ? null : `${defaultKey}:${accessFingerprint(person)}`;
+      return person === undefined ? null : `${defaultKey}:${person.id}:${accessFingerprint(person)}`;
     },
   });
 }

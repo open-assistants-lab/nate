@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { decide, requestedScopes } from "./decide.ts";
-import { callAction, type CallOutcome } from "./http.ts";
-import { filterResponse } from "./filter.ts";
+import { callAction, requestProblem, wireInput, type CallOutcome } from "./http.ts";
+import { NOT_FOUND, filterResponse } from "./filter.ts";
 import { inputHash, openUnknowns, type ReceiptLog } from "./receipts.ts";
 import type { ActionResult, CompiledAction, CompiledAssistant, Decision, People, Receipt } from "./types.ts";
 
@@ -81,7 +81,7 @@ export function createGuard(opts: GuardOptions): Guard {
       session: request.session,
       call: request.call,
       scopes: action === undefined ? [] : requestedScopes(action, request.input),
-      inputHash: inputHash(request.actionId, request.input),
+      inputHash: changeHash(action, request.actionId, request.input),
       confirmed: request.confirmed,
       ...fields,
     };
@@ -107,7 +107,7 @@ export function createGuard(opts: GuardOptions): Guard {
       } catch {
         return { decision: "deny", reason: "Receipts could not be read, so an earlier unresolved change cannot be ruled out." };
       }
-      const open = openUnknowns(all).find((receipt) => receipt.inputHash === inputHash(actionId, input));
+      const open = openUnknowns(all).find((receipt) => receipt.inputHash === changeHash(action, actionId, input));
       return open === undefined ? decision : { decision: "deny", reason: unresolvedReason(open.id) };
     },
 
@@ -163,8 +163,15 @@ export function createGuard(opts: GuardOptions): Guard {
     }
     const earlier = all.filter((receipt) => receipt.id === id);
     if (earlier.some((receipt) => receipt.phase === "attempted")) return storedResult(earlier, id);
-    const open = openUnknowns(all).find((receipt) => receipt.inputHash === inputHash(request.actionId, request.input));
+    const open = openUnknowns(all).find((receipt) => receipt.inputHash === changeHash(action, request.actionId, request.input));
     if (open !== undefined) return denyWith(request, action, unresolvedReason(open.id));
+
+    const problem = requestProblem(action, request.input, env);
+    if (problem !== undefined) {
+      const settled = failed(problem);
+      await receipts.append(receiptFor(request, action, "settled", settledFields(decision, settled))).catch(() => undefined);
+      return settled.result;
+    }
 
     // The attempt is recorded before the call, so a crash after this point never means "send again".
     try {
@@ -182,6 +189,10 @@ export function createGuard(opts: GuardOptions): Guard {
     }
     return settled.result;
   }
+}
+
+function changeHash(action: CompiledAction | undefined, actionId: string, input: unknown): string {
+  return inputHash(actionId, action === undefined ? input : wireInput(action, input));
 }
 
 interface Settled {
@@ -209,6 +220,8 @@ function settle(action: CompiledAction, outcome: CallOutcome, decision: Allowed,
     const detail = succeeded ? "a reply that is not JSON" : `HTTP ${status}`;
     return unknownResult(`${action.id} returned ${detail}. The change may or may not have happened.`, id);
   }
+  // The same words as for a record outside their scope, so neither reveals what exists.
+  if (!isWrite && status === 404 && decision.scopes !== "*") return failed(NOT_FOUND);
   if (!succeeded) return failed(`${action.id} returned HTTP ${status}.`, status);
   if (notJson) return failed(`${action.id} returned a reply that is not JSON.`, status);
 

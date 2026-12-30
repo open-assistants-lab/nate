@@ -114,9 +114,12 @@ describe("filterResponse: row lists", () => {
     });
   });
 
-  it("does not filter rows by scope when the action has no scope field", () => {
+  it("withholds rows it cannot check, unless the engineer says the system checks them", () => {
     const action = { ...listSites, response: { items: "counts" } };
-    assert.deepEqual(filterResponse(action, body, ["north"]), { ok: true, data: { items: body.counts } });
+    assert.equal(filterResponse(action, body, ["north"]).ok, false);
+    assert.deepEqual(filterResponse(action, body, "*"), { ok: true, data: { items: body.counts } });
+    const trusted = { ...action, response: { items: "counts", systemChecksScope: true } };
+    assert.deepEqual(filterResponse(trusted, body, ["north"]), { ok: true, data: { items: body.counts } });
   });
 });
 

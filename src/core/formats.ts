@@ -17,9 +17,9 @@ const ActionRefSchema = z.string().regex(ACTION_REF_PATTERN, "use system.action,
 
 const HttpUrlSchema = z.string().refine((value) => {
   if (!URL.canParse(value)) return false;
-  const protocol = new URL(value).protocol;
-  return protocol === "http:" || protocol === "https:";
-}, "must be an absolute http or https address");
+  const url = new URL(value);
+  return (url.protocol === "http:" || url.protocol === "https:") && !url.username && !url.password && !url.search && !url.hash;
+}, "must be an absolute http or https address without a login, query or fragment; put secrets in .env");
 
 const SpecPathSchema = z.string().min(1).refine((value) => {
   const normalized = normalize(value);
@@ -78,6 +78,7 @@ const ResponseSchema = z.strictObject({
   /** Dot path to the array of rows. `""` means the body itself is the array. */
   items: z.string().optional(),
   scopeField: NonEmpty.optional(),
+  systemChecksScope: z.boolean().optional(),
   fields: z.array(NonEmpty).optional()
 });
 

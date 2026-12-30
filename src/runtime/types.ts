@@ -38,6 +38,8 @@ export interface CompiledAction {
     scopeField?: string;
     /** Only these top-level row/record fields reach the model. Absent: all fields. */
     fields?: string[];
+    /** The engineer has confirmed the business system itself limits the reply to `scopeParam`. */
+    systemChecksScope?: boolean;
   };
 }
 

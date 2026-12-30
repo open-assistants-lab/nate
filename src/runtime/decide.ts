@@ -2,7 +2,7 @@ import { Ajv, type ErrorObject, type ValidateFunction } from "ajv";
 import type { CompiledAction, Decision, Grant, JsonSchema, Person } from "./types.ts";
 
 /** No coercion: "3" is not a number, and an unknown key is an error. */
-const ajv = new Ajv({ strict: false, coerceTypes: false, allErrors: false });
+const ajv = new Ajv({ strict: false, coerceTypes: false, allErrors: false, ownProperties: true });
 const validators = new WeakMap<CompiledAction, ValidateFunction>();
 
 /** Decides whether a person may run an action with this input. Pure: no I/O. */

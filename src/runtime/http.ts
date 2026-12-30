@@ -17,6 +17,31 @@ const MAX_RESPONSE_BYTES = 1024 * 1024;
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "host.docker.internal"]);
 const NOT_REACHED_CODES = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN"]);
 
+/**
+ * The input as the business system would receive it: declared inputs only, in the form they are sent.
+ * Two spellings of one request must look the same, or an uncertain change could be sent twice.
+ */
+export function wireInput(action: CompiledAction, input: unknown): Record<string, unknown> {
+  const out: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
+  if (typeof input !== "object" || input === null) return out;
+  const values = input as Record<string, unknown>;
+  for (const { name, in: where } of action.params) {
+    const value = Object.hasOwn(values, name) ? values[name] : undefined;
+    if (value === undefined) continue;
+    if (where === "body") out[name] = value;
+    else if (value === null) continue;
+    else if (Array.isArray(value)) { if (value.length > 0) out[name] = value.map(String); }
+    else out[name] = String(value);
+  }
+  return out;
+}
+
+/** Why this request could never be sent, or undefined. Checked before an attempt is recorded. */
+export function requestProblem(action: CompiledAction, input: unknown, env: Record<string, string | undefined>): string | undefined {
+  const prepared = prepareRequest(action, input, env, {});
+  return "reason" in prepared ? prepared.reason : undefined;
+}
+
 /** Makes one HTTP call for an action. Never follows redirects; never includes a secret in any result. */
 export async function callAction(
   action: CompiledAction,
@@ -68,7 +93,7 @@ export async function callAction(
 }
 
 type Prepared =
-  | { url: URL; method: string; headers: Record<string, string>; body: string | undefined }
+  | { url: URL; method: string; headers: Headers; body: string | undefined }
   | { reason: string };
 
 function prepareRequest(
@@ -77,10 +102,24 @@ function prepareRequest(
   env: Record<string, string | undefined>,
   opts: CallOptions,
 ): Prepared {
+  try {
+    return buildRequest(action, input, env, opts);
+  } catch {
+    // Text that cannot be encoded in an address or a header. The value itself is not repeated.
+    return { reason: `${action.id} has an input that cannot be sent. Nothing was sent.` };
+  }
+}
+
+function buildRequest(
+  action: CompiledAction,
+  input: unknown,
+  env: Record<string, string | undefined>,
+  opts: CallOptions,
+): Prepared {
   if (typeof input !== "object" || input === null || Array.isArray(input)) {
     return { reason: `Input for ${action.id} must be an object. Nothing was sent.` };
   }
-  const values = input as Record<string, unknown>;
+  const values = wireInput(action, input);
   const base = baseUrlFor(action, env);
   if ("reason" in base) return base;
   const url = base.url;
@@ -103,13 +142,15 @@ function prepareRequest(
     url.search = [existing, ...query].filter((part) => part !== "").join("&");
   }
 
-  const headers: Record<string, string> = { accept: "application/json" };
+  const headers = new Headers();
   for (const param of action.params) {
     if (param.in !== "header" || values[param.name] === undefined) continue;
     const value = String(values[param.name]);
     if (/[\r\n]/.test(value)) return { reason: `${param.name} for ${action.id} contains a line break. Nothing was sent.` };
-    headers[param.name] = value;
+    headers.set(param.name, value);
   }
+  // Set after the inputs, so no input can replace them.
+  headers.set("accept", "application/json");
 
   const auth = action.auth;
   if (auth.type !== "none") {
@@ -117,8 +158,8 @@ function prepareRequest(
     if (secret === undefined || secret === "") {
       return { reason: `${auth.env} is not set, so ${action.id} was not sent. Add it to .env, then try again.` };
     }
-    if (auth.type === "bearer") headers.authorization = `Bearer ${secret}`;
-    else headers[auth.header] = secret;
+    if (auth.type === "bearer") headers.set("authorization", `Bearer ${secret}`);
+    else headers.set(auth.header, secret);
   }
 
   const bodyParams = action.params.filter((param) => param.in === "body");
@@ -132,9 +173,10 @@ function prepareRequest(
       if (values[param.name] !== undefined) payload[param.name] = values[param.name];
     }
     body = JSON.stringify(payload);
-    headers["content-type"] = "application/json";
+    headers.set("content-type", "application/json");
   }
-  if (opts.idempotencyKey !== undefined) headers["idempotency-key"] = opts.idempotencyKey;
+  headers.delete("idempotency-key");
+  if (opts.idempotencyKey !== undefined) headers.set("idempotency-key", opts.idempotencyKey);
 
   return { url, method: action.method, headers, body };
 }
