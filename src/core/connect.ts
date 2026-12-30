@@ -1,0 +1,254 @@
+import { stat } from "node:fs/promises";
+import { join } from "node:path";
+import YAML from "yaml";
+import type { JsonSchema, SystemAuth } from "../runtime/types.ts";
+import { writeFileAtomic } from "./files.ts";
+import { ProjectError } from "./errors.ts";
+import { ID_PATTERN, parseYamlText, type SystemAction, SystemFileSchema, type SystemFile } from "./formats.ts";
+import { listOperations, type Operation, type OpenApiDoc, parseOpenApi } from "./openapi.ts";
+
+export interface ConnectOptions {
+  id: string;
+  /** The API description exactly as the owner supplied it. It is saved unchanged. */
+  specText: string;
+  /** Defaults to the first absolute server in the description. */
+  baseUrl?: string;
+  auth: SystemAuth;
+  description?: string;
+  /** The input that carries the scope, for example `siteId`. */
+  scopeParam?: string;
+  /** Write operations to include, by operationId or `METHOD /path`. */
+  writes?: string[];
+  /** When given, only these GET operations are connected. */
+  operations?: string[];
+}
+
+export interface ConnectResult {
+  /** The system file, relative to the project root. */
+  file: string;
+  added: { action: string; effect: "read" | "write" }[];
+  skipped: { operation: string; reason: string }[];
+  warnings: string[];
+}
+
+/** Imports an API description as a system. Reads are added by default; writes only when named. Never overwrites. */
+export async function connectSystem(root: string, opts: ConnectOptions): Promise<ConnectResult> {
+  if (!ID_PATTERN.test(opts.id)) {
+    throw new ProjectError(`"${opts.id}" is not a valid system name.`, {
+      hint: "Use lowercase letters, digits and underscores, starting with a letter, for example stock."
+    });
+  }
+  if (!(await exists(join(root, "nate.yaml")))) {
+    throw new ProjectError(`${root} is not a business project: there is no nate.yaml.`, {
+      hint: "Create the project first, or run this from inside its folder."
+    });
+  }
+
+  const systemsDir = join(root, "systems");
+  const systemFile = join(systemsDir, `${opts.id}.yaml`);
+  const specFile = join(systemsDir, specFileName(opts.id, opts.specText));
+  for (const existing of [systemFile, join(systemsDir, `${opts.id}.openapi.json`), join(systemsDir, `${opts.id}.openapi.yaml`)]) {
+    if (await exists(existing)) {
+      throw new ProjectError(`${existing} already exists. connect does not overwrite a system.`, {
+        file: existing,
+        hint: `Choose another id, or remove systems/${opts.id}.yaml and its spec file first.`
+      });
+    }
+  }
+
+  const doc = parseOpenApi(opts.specText);
+  const operations = listOperations(doc);
+  const writes = opts.writes ?? [];
+  const selected = opts.operations;
+  for (const named of [...writes, ...(selected ?? [])]) {
+    const operation = findNamed(operations, named);
+    if (operation === undefined) {
+      throw new ProjectError(`"${named}" is not an operation in the API description.`, {
+        hint: `Operations in it: ${operations.map((candidate) => candidate.key).join(", ") || "none"}.`
+      });
+    }
+    if (operation.unsupported !== undefined) {
+      throw new ProjectError(`${operation.key} cannot be connected: ${operation.unsupported}.`, {
+        hint: "Leave it out of writes and operations, or change the API description."
+      });
+    }
+  }
+  for (const named of writes) {
+    const operation = findNamed(operations, named);
+    if (operation?.method === "GET") {
+      throw new ProjectError(`${operation.key} is a GET, so it is a read and is connected without writes.`, {
+        hint: `Remove "${named}" from writes.`
+      });
+    }
+  }
+
+  const baseUrl = opts.baseUrl ?? firstAbsoluteServer(doc);
+  const actions: Record<string, SystemAction> = {};
+  const added: ConnectResult["added"] = [];
+  const skipped: ConnectResult["skipped"] = [];
+  const warnings: string[] = [];
+  let scopedActions = 0;
+
+  for (const operation of operations) {
+    if (operation.unsupported !== undefined) {
+      skipped.push({ operation: operation.key, reason: `unsupported: ${operation.unsupported}` });
+      continue;
+    }
+    const isWrite = operation.method !== "GET";
+    if (isWrite && !writes.some((named) => matches(operation, named))) {
+      skipped.push({ operation: operation.key, reason: "write: name it explicitly to include it" });
+      continue;
+    }
+    if (!isWrite && selected !== undefined && !selected.some((named) => matches(operation, named))) {
+      skipped.push({ operation: operation.key, reason: "not in operations" });
+      continue;
+    }
+
+    const id = uniqueId(snakeCase(operation.key), Object.keys(actions));
+    const effect = isWrite ? "write" : "read";
+    const built = buildAction(operation, effect, opts.scopeParam);
+    actions[id] = built.action;
+    added.push({ action: id, effect });
+    warnings.push(...operation.warnings.map((warning) => `${id}: ${warning}`));
+    if (built.action.scopeParam !== undefined) scopedActions += 1;
+    if (built.action.scopeParam === undefined && built.action.response?.scopeField === undefined) {
+      warnings.push(`${id} has no scope input or scope field, so only people with scopes: "*" can use it.`);
+    }
+  }
+  if (opts.scopeParam !== undefined && scopedActions === 0) {
+    warnings.push(`scopeParam "${opts.scopeParam}" is not an input of any connected action, so no action is scoped by it.`);
+  }
+
+  const system: SystemFile = {
+    ...(opts.description === undefined ? {} : { description: opts.description }),
+    spec: specFileName(opts.id, opts.specText),
+    baseUrl,
+    auth: opts.auth,
+    actions
+  };
+  const text = YAML.stringify(system);
+  parseYamlText(text, systemFile, SystemFileSchema);
+
+  await writeFileAtomic(specFile, opts.specText);
+  await writeFileAtomic(systemFile, text);
+  return { file: `systems/${opts.id}.yaml`, added, skipped, warnings };
+}
+
+function specFileName(id: string, specText: string): string {
+  return isJson(specText) ? `${id}.openapi.json` : `${id}.openapi.yaml`;
+}
+
+function isJson(text: string): boolean {
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function firstAbsoluteServer(doc: OpenApiDoc): string {
+  const server = doc.servers.find((url) => URL.canParse(url) && /^https?:$/.test(new URL(url).protocol));
+  if (server === undefined) {
+    throw new ProjectError("No baseUrl: the API description lists no absolute server address to call.", {
+      hint: "Pass the API's address as baseUrl, for example https://stock.example.com."
+    });
+  }
+  return server;
+}
+
+function findNamed(operations: Operation[], named: string): Operation | undefined {
+  return operations.find((operation) => matches(operation, named));
+}
+
+function matches(operation: Operation, named: string): boolean {
+  return operation.key === named || `${operation.method} ${operation.path}` === named;
+}
+
+function buildAction(
+  operation: Operation,
+  effect: "read" | "write",
+  scopeParam: string | undefined
+): { action: SystemAction } {
+  const scoped = scopeParam !== undefined && operation.params.some((param) => param.name === scopeParam);
+  const response = suggestResponse(operation.responseSchema, scoped ? scopeParam : undefined);
+  return {
+    action: {
+      operation: operation.key,
+      effect,
+      ...(operation.summary === "" ? {} : { description: operation.summary }),
+      ...(scoped ? { scopeParam } : {}),
+      ...(response === undefined ? {} : { response })
+    }
+  };
+}
+
+/** Suggests where the rows are, which fields they have, and which field holds the scope. */
+function suggestResponse(schema: JsonSchema | undefined, scopeParam: string | undefined): SystemAction["response"] | undefined {
+  if (schema === undefined) return undefined;
+  let items: string | undefined;
+  let row: JsonSchema | undefined;
+  if (isArraySchema(schema)) {
+    items = "";
+    row = isObject(schema.items) ? schema.items : undefined;
+  } else if (isObject(schema.properties)) {
+    const arrays = Object.entries(schema.properties).filter(
+      (entry): entry is [string, JsonSchema] => isObject(entry[1]) && isArraySchema(entry[1]) && isRowSchema(entry[1].items)
+    );
+    const onlyArray = arrays.length === 1 ? arrays[0] : undefined;
+    if (onlyArray !== undefined) {
+      items = onlyArray[0];
+      row = onlyArray[1].items as JsonSchema;
+    } else {
+      row = schema;
+    }
+  } else {
+    row = schema;
+  }
+
+  const response: NonNullable<SystemAction["response"]> = {};
+  if (items !== undefined) response.items = items;
+  const properties = row !== undefined && isObject(row.properties) ? row.properties : undefined;
+  if (properties !== undefined) {
+    response.fields = Object.keys(properties);
+    if (scopeParam !== undefined && Object.hasOwn(properties, scopeParam)) response.scopeField = scopeParam;
+  }
+  return Object.keys(response).length === 0 ? undefined : response;
+}
+
+function isArraySchema(schema: JsonSchema): boolean {
+  return schema.type === "array" || (Array.isArray(schema.type) && schema.type.includes("array"));
+}
+
+function isRowSchema(schema: unknown): boolean {
+  return isObject(schema) && (schema.type === "object" || isObject(schema.properties));
+}
+
+/** A snake_case action id from an operationId or `METHOD /path`. */
+function snakeCase(key: string): string {
+  const spaced = key.replace(/([a-z0-9])([A-Z])/g, "$1_$2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1_$2");
+  const id = spaced.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+  if (id === "") return "operation";
+  return /^[a-z]/.test(id) ? id : `op_${id}`;
+}
+
+function uniqueId(base: string, taken: string[]): string {
+  if (!taken.includes(base)) return base;
+  for (let n = 2; ; n += 1) {
+    const candidate = `${base}_${n}`;
+    if (!taken.includes(candidate)) return candidate;
+  }
+}
+
+async function exists(file: string): Promise<boolean> {
+  try {
+    await stat(file);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}

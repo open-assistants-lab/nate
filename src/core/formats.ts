@@ -1,0 +1,230 @@
+import { readFile } from "node:fs/promises";
+import { isAbsolute, normalize } from "node:path";
+import YAML from "yaml";
+import { z } from "zod";
+import { ProjectError } from "./errors.ts";
+
+/** Ids name systems, assistants and actions. They become tool and folder names. */
+export const ID_PATTERN = /^[a-z][a-z0-9_]*$/;
+const ID_MESSAGE = "use lowercase letters, digits and underscores, starting with a letter";
+const ENV_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const ACTION_REF_PATTERN = /^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/;
+
+const IdSchema = z.string().regex(ID_PATTERN, ID_MESSAGE);
+const NonEmpty = z.string().min(1);
+const EnvNameSchema = z.string().regex(ENV_NAME_PATTERN, "use an environment variable name such as STOCK_API_TOKEN");
+const ActionRefSchema = z.string().regex(ACTION_REF_PATTERN, "use system.action, for example stock.list_counts");
+
+const HttpUrlSchema = z.string().refine((value) => {
+  if (!URL.canParse(value)) return false;
+  const protocol = new URL(value).protocol;
+  return protocol === "http:" || protocol === "https:";
+}, "must be an absolute http or https address");
+
+const SpecPathSchema = z.string().min(1).refine((value) => {
+  const normalized = normalize(value);
+  return !isAbsolute(normalized) && normalized !== ".." && !normalized.startsWith("../");
+}, "must be a path inside systems/, such as stock.openapi.json");
+
+function isIanaZone(zone: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en-AU", { timeZone: zone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const TimezoneSchema = NonEmpty.refine(isIanaZone, "must be an IANA time zone such as Australia/Sydney");
+
+const ModelSchema = z.strictObject({
+  provider: z.enum(["anthropic", "openai-compatible", "mock"]),
+  name: NonEmpty,
+  apiKeyEnv: EnvNameSchema.optional(),
+  baseUrl: HttpUrlSchema.optional()
+}).superRefine((model, ctx) => {
+  if (model.provider === "openai-compatible" && model.baseUrl === undefined) {
+    ctx.addIssue({
+      code: "custom",
+      message: "baseUrl is required when provider is openai-compatible",
+      path: ["baseUrl"],
+      params: { hint: "Add baseUrl: the address of the OpenAI-compatible API, for example https://llm.example.com/v1." }
+    });
+  }
+  if (model.provider !== "openai-compatible" && model.baseUrl !== undefined) {
+    ctx.addIssue({
+      code: "custom",
+      message: "baseUrl is only used when provider is openai-compatible",
+      path: ["baseUrl"],
+      params: { hint: "Remove baseUrl, or set provider to openai-compatible." }
+    });
+  }
+});
+
+export const NateFileSchema = z.strictObject({
+  nate: z.literal(1),
+  business: NonEmpty,
+  timezone: TimezoneSchema,
+  model: ModelSchema
+});
+
+const SystemAuthSchema = z.discriminatedUnion("type", [
+  z.strictObject({ type: z.literal("none") }),
+  z.strictObject({ type: z.literal("bearer"), env: EnvNameSchema }),
+  z.strictObject({ type: z.literal("header"), header: NonEmpty, env: EnvNameSchema })
+]);
+
+const ResponseSchema = z.strictObject({
+  /** Dot path to the array of rows. `""` means the body itself is the array. */
+  items: z.string().optional(),
+  scopeField: NonEmpty.optional(),
+  fields: z.array(NonEmpty).optional()
+});
+
+export const SystemActionSchema = z.strictObject({
+  operation: NonEmpty,
+  effect: z.enum(["read", "write"]).optional(),
+  allowReadViaPost: z.boolean().optional(),
+  description: NonEmpty.optional(),
+  inputs: z.array(NonEmpty).optional(),
+  scopeParam: NonEmpty.optional(),
+  response: ResponseSchema.optional()
+});
+
+export const SystemFileSchema = z.strictObject({
+  description: NonEmpty.optional(),
+  spec: SpecPathSchema,
+  baseUrl: HttpUrlSchema,
+  auth: SystemAuthSchema,
+  actions: z.record(IdSchema, SystemActionSchema).default({})
+});
+
+export const AssistantFileSchema = z.strictObject({
+  name: NonEmpty,
+  purpose: NonEmpty,
+  actions: z.array(ActionRefSchema),
+  channels: z.strictObject({
+    web: z.boolean().optional(),
+    telegram: z.strictObject({
+      botUsername: z.string().regex(/^[A-Za-z0-9_]{5,32}$/, "use the bot's username without the @")
+    }).optional()
+  }).default({})
+});
+
+const ExpectSchema = z.strictObject({
+  used: z.array(ActionRefSchema).optional(),
+  notUsed: z.array(ActionRefSchema).optional(),
+  denied: z.boolean().optional(),
+  asksToConfirm: z.boolean().optional(),
+  says: z.array(NonEmpty).optional(),
+  neverSays: z.array(NonEmpty).optional()
+}).superRefine((expect, ctx) => {
+  if (Object.values(expect).every((value) => value === undefined)) {
+    ctx.addIssue({
+      code: "custom",
+      message: "expect has no checks",
+      path: [],
+      params: { hint: "Add at least one of: used, notUsed, denied, asksToConfirm, says, neverSays." }
+    });
+  }
+});
+
+export const TestCaseSchema = z.strictObject({
+  name: NonEmpty,
+  as: IdSchema,
+  ask: z.union([NonEmpty, z.array(NonEmpty).min(1)]),
+  expect: ExpectSchema
+});
+
+export const TestsFileSchema = z.strictObject({
+  tests: z.array(TestCaseSchema)
+});
+
+export type NateFile = z.infer<typeof NateFileSchema>;
+export type SystemFile = z.infer<typeof SystemFileSchema>;
+export type SystemAction = z.infer<typeof SystemActionSchema>;
+export type AssistantFile = z.infer<typeof AssistantFileSchema>;
+export type TestCase = z.infer<typeof TestCaseSchema>;
+export type TestsFile = z.infer<typeof TestsFileSchema>;
+export type ModelConfig = NateFile["model"];
+
+/** The variable that holds the model's key: named in nate.yaml, or the provider's default. */
+export function modelApiKeyEnv(model: ModelConfig): string {
+  if (model.apiKeyEnv !== undefined) return model.apiKeyEnv;
+  return model.provider === "anthropic" ? "ANTHROPIC_API_KEY" : "MODEL_API_KEY";
+}
+
+/** Reads a YAML file and validates it. Errors name the file, the key and what to do. */
+export async function parseYamlFile<T>(file: string, schema: z.ZodType<T>): Promise<T> {
+  let text: string;
+  try {
+    text = await readFile(file, "utf8");
+  } catch (error) {
+    if (isNotFound(error)) {
+      throw new ProjectError(`${file} does not exist.`, {
+        file,
+        hint: "Create the file, or run the command from inside the project folder."
+      });
+    }
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new ProjectError(`${file} cannot be read: ${reason}`, { file });
+  }
+  return parseYamlText(text, file, schema);
+}
+
+export function parseYamlText<T>(text: string, file: string, schema: z.ZodType<T>): T {
+  const doc = YAML.parseDocument(text);
+  const syntax = doc.errors[0];
+  if (syntax !== undefined) {
+    const line = syntax.linePos?.[0]?.line;
+    const where = line === undefined ? "" : ` at line ${line}`;
+    const reason = syntax.message.split("\n")[0];
+    throw new ProjectError(`${file} is not valid YAML${where}: ${reason}`, {
+      file,
+      hint: "Fix the YAML syntax at that line. Quote values that contain colons or start with special characters."
+    });
+  }
+  const result = schema.safeParse(doc.toJS());
+  if (result.success) return result.data;
+
+  const problems = result.error.issues.map(describeIssue);
+  const lines = problems.map((problem) => `  - ${problem.key || "(top level)"}: ${problem.problem}`);
+  const hints = [...new Set(problems.map((problem) => problem.hint).filter((hint) => hint !== undefined))];
+  throw new ProjectError(`${file} is not valid:\n${lines.join("\n")}`, {
+    file,
+    hint: hints.length > 0 ? hints.join(" ") : undefined
+  });
+}
+
+interface IssueDescription {
+  key: string;
+  problem: string;
+  hint?: string;
+}
+
+function describeIssue(issue: z.core.$ZodIssue): IssueDescription {
+  const path = issue.path.map(String);
+  if (issue.code === "unrecognized_keys") {
+    return {
+      key: [...path, ...issue.keys].join("."),
+      problem: "unknown key",
+      hint: "Remove it, or correct its spelling. Keys are case-sensitive."
+    };
+  }
+  const key = path.join(".");
+  if (issue.code === "custom") {
+    const hint = typeof issue.params?.hint === "string" ? issue.params.hint : undefined;
+    return { key, problem: issue.message, hint };
+  }
+  if (issue.code === "invalid_type" && issue.message.includes("received undefined")) {
+    return { key, problem: "is required", hint: "Add this key to the file." };
+  }
+  if (issue.code === "invalid_value") {
+    return { key, problem: issue.message, hint: `Use one of: ${issue.values.map(String).join(", ")}.` };
+  }
+  return { key, problem: issue.message };
+}
+
+function isNotFound(error: unknown): boolean {
+  return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
+}
