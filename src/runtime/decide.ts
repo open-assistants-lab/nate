@@ -16,6 +16,8 @@ export function decide(person: Person | undefined, action: CompiledAction | unde
   if (!isPlainObject(input)) return deny(`Input for ${action.id} must be an object of named values.`);
   const validate = validatorFor(action);
   if (!validate(input)) return deny(describeInputErrors(action, validate.errors ?? []));
+  const shapeProblem = unsendableProblem(action, input);
+  if (shapeProblem !== undefined) return deny(shapeProblem);
   const pathProblem = pathValueProblem(action, input);
   if (pathProblem !== undefined) return deny(pathProblem);
 
@@ -115,6 +117,18 @@ function readScopeValues(action: CompiledAction, input: Record<string, unknown>)
     values.push(String(item));
   }
   return { values };
+}
+
+/** An address or header holds text. A record there would arrive as something the person never confirmed. */
+function unsendableProblem(action: CompiledAction, input: Record<string, unknown>): string | undefined {
+  for (const { name, in: where } of action.params) {
+    const value = Object.hasOwn(input, name) ? input[name] : undefined;
+    if (where === "body" || value === undefined || value === null) continue;
+    if ((Array.isArray(value) ? value : [value]).some((item) => typeof item === "object")) {
+      return `${name} for ${action.id} must be text, a number, true or false, or a list of those.`;
+    }
+  }
+  return undefined;
 }
 
 function pathValueProblem(action: CompiledAction, input: Record<string, unknown>): string | undefined {

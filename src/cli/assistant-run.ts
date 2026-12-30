@@ -7,6 +7,7 @@ import { generateEveApp } from "../eve/generate.ts";
 import { ReceiptLog, type Receipt } from "../runtime/index.ts";
 import { Conversation, startApp, type Reply, type RunningApp } from "../server/local.ts";
 import type { Context } from "./command.ts";
+import { isDeployed } from "./project.ts";
 
 /** A confirmation request that is answered yes or no. More than this and the answer counts as failed. */
 const MAX_CONFIRMATIONS = 3;
@@ -48,7 +49,7 @@ export async function withAssistant<T>(
   assistant: string,
   ctx: Context,
   work: (app: RunningApp) => Promise<T>,
-  env: Record<string, string> = {},
+  opts: { testRun?: boolean } = {},
 ): Promise<T> {
   const project = await loadProject(root);
   const dir = join(root, ".nate", "build", assistant);
@@ -71,7 +72,7 @@ export async function withAssistant<T>(
   };
   for (const signal of SIGNALS) process.once(signal, stopThenExit);
   try {
-    app = await startApp({ dir, root, assistant, dataDir: dataDirOf(root, assistant), env });
+    app = await startApp({ dir, root, assistant, dataDir: opts.testRun ? join(root, ".nate", "test", assistant) : dataDirOf(root, assistant), env: opts.testRun || await isDeployed(root) ? { NATE_TEST_RUN: "1" } : {} });
     return await work(app);
   } finally {
     for (const signal of SIGNALS) process.off(signal, stopThenExit);

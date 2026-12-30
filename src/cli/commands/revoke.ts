@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { revoke } from "../../core/index.ts";
 import { canonicalJson } from "../../runtime/canonical.ts";
+import { loadPeople } from "../../runtime/people.ts";
 import type { Command } from "../command.ts";
 import { describeGrants } from "./format.ts";
 import { isDeployed, projectRoot } from "../project.ts";
@@ -18,7 +19,8 @@ export const revokeCommand: Command = {
     const change = await revoke(root, wanted);
     // Taking access away must not wait for a second command. Only this removal is applied to the deployed copy.
     const deployed = await isDeployed(root);
-    if (deployed) await revoke(join(root, ".nate/deploy/access"), wanted);
+    const copy = join(root, ".nate/deploy/access");
+    if (deployed && Object.hasOwn(await loadPeople(join(copy, "people.yaml")), person)) await revoke(copy, wanted);
     const changed = canonicalJson(change.before) !== canonicalJson(change.after);
     const scope = action === undefined ? "all their grants" : `their grant for ${action}`;
     return {

@@ -143,6 +143,13 @@ export function startWebsite(opts: WebsiteOptions): Promise<{ url: string; close
     const path = new URL(req.url ?? "/", "http://site").pathname;
     const sid = sessionCookie(req);
     const conv = sid === undefined ? undefined : conversations.get(sid);
+    // Another website can make a visitor's browser post here, but not as JSON and not under this address.
+    if (req.method === "POST") {
+      const origin = req.headers.origin;
+      if (!/^application\/json\b/.test(req.headers["content-type"] ?? "") || (origin !== undefined && new URL(origin, "http://none").host !== req.headers.host)) {
+        return send(res, 403, { error: "Requests must come from this website." });
+      }
+    }
 
     if (req.method === "GET" && path === "/") {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8", "content-security-policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'" }).end(PAGE);

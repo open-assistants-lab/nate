@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import YAML from "yaml";
@@ -289,6 +289,20 @@ describe("addresses on this machine", () => {
     await createRelease(root);
     const compose = YAML.parse(await readFile(join((await buildPackage(root)).dir, "compose.yaml"), "utf8")) as { services: Record<string, { environment: Record<string, string> }> };
     assert.equal(compose.services.stock_checker!.environment.NATE_SHOP_BASE_URL, "${NATE_SHOP_DEPLOYED_BASE_URL:-http://host.docker.internal:4010/api}");
+  });
+});
+
+describe("packaging again", () => {
+  it("keeps the access folder itself, because a running container still has it mounted", async (t) => {
+    const root = await releaseProject();
+    t.after(() => removeProject(root));
+    await createRelease(root);
+    const { dir } = await buildPackage(root);
+    const before = (await stat(join(dir, "access"))).ino;
+    await writeFile(join(dir, "stale.txt"), "x");
+    await buildPackage(root);
+    assert.equal((await stat(join(dir, "access"))).ino, before);
+    await assert.rejects(stat(join(dir, "stale.txt")));
   });
 });
 

@@ -36,6 +36,20 @@ export function wireInput(action: CompiledAction, input: unknown): Record<string
   return out;
 }
 
+/**
+ * What the business system would act on, whatever the action or its inputs are called.
+ * The address comes from the definition, so an environment override does not change it.
+ */
+export function requestIdentity(action: CompiledAction, input: unknown): { target: string; sent: Record<string, unknown> } {
+  const sent = wireInput(action, input);
+  const path = action.path.replace(/\{([^}]+)\}/g, (whole, name: string) => {
+    const value = sent[name];
+    delete sent[name];
+    return value === undefined ? whole : JSON.stringify(String(value));
+  });
+  return { target: `${action.method} ${action.baseUrl.replace(/\/+$/, "")}${path}`, sent };
+}
+
 /** Why this request could never be sent, or undefined. Checked before an attempt is recorded. */
 export function requestProblem(action: CompiledAction, input: unknown, env: Record<string, string | undefined>): string | undefined {
   const prepared = prepareRequest(action, input, env, {});

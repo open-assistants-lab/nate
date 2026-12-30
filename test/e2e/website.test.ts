@@ -131,3 +131,14 @@ test("the example imports nothing from Nate's source, so a customer can copy it 
   const source = await readFile(new URL("../../examples/website/server.ts", import.meta.url), "utf8");
   assert.doesNotMatch(source, /from "\.\.\/\.\.\/src/, "the example imports nothing from Nate's source");
 });
+
+test("requests from another website are refused before anyone is signed in", async (t) => {
+    const { startWebsite } = await import("../../examples/website/server.ts");
+    const root = await harbourProject("http://127.0.0.1:1");
+    const own = await startWebsite({ assistantUrl: "http://127.0.0.1:1", assistant: "stock_checker", secret: "s".repeat(32), peopleFile: join(root, "people.yaml") });
+    t.after(async () => { await own.close(); await rm(root, { recursive: true, force: true }); });
+    const signIn = (headers: Record<string, string>) => fetch(`${own.url}/session`, { method: "POST", headers, body: JSON.stringify({ person: "maria" }) }).then((r) => r.status);
+    assert.equal(await signIn({ "content-type": "text/plain" }), 403);
+    assert.equal(await signIn({ "content-type": "application/json", origin: "https://evil.example" }), 403);
+    assert.equal(await signIn({ "content-type": "application/json", origin: own.url }), 200);
+  });

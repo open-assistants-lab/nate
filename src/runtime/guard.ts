@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { decide, requestedScopes } from "./decide.ts";
-import { callAction, requestProblem, wireInput, type CallOutcome } from "./http.ts";
+import { callAction, requestIdentity, requestProblem, type CallOutcome } from "./http.ts";
 import { NOT_FOUND, filterResponse } from "./filter.ts";
 import { inputHash, openUnknowns, type ReceiptLog } from "./receipts.ts";
 import type { ActionResult, CompiledAction, CompiledAssistant, Decision, People, Receipt } from "./types.ts";
@@ -152,9 +152,6 @@ export function createGuard(opts: GuardOptions): Guard {
   async function runWrite(request: RunRequest, action: CompiledAction): Promise<ActionResult> {
     const decision = await evaluate(request.personId, request.actionId, request.input);
     if (decision.decision === "deny") return denyWith(request, action, decision.reason);
-    if (decision.decision === "confirm" && !request.confirmed) {
-      return denyWith(request, action, `${action.id} changes data and needs the person who asked to confirm it first. Ask again with confirmed set.`);
-    }
     const id = receiptId(request.session, request.call, request.actionId);
 
     let all: Receipt[];
@@ -167,9 +164,12 @@ export function createGuard(opts: GuardOptions): Guard {
     if (earlier.some((receipt) => receipt.phase === "attempted")) return storedResult(earlier, id);
     const open = openUnknowns(all).find((receipt) => receipt.inputHash === changeHash(action, request.actionId, request.input));
     if (open !== undefined) return denyWith(request, action, unresolvedReason(open.id));
+    if (decision.decision === "confirm" && !request.confirmed) {
+      return denyWith(request, action, `${action.id} changes data, so the person who asked must confirm it first.`);
+    }
 
     if (opts.testRun === true) {
-      const reason = "Test run: allowed, but not sent.";
+      const reason = "Test run: this is allowed, but it was not sent and nothing changed.";
       await receipts.append(receiptFor(request, action, "settled", { scopes: decision.scopes, outcome: "failed", reason }));
       return { status: "ok", data: { note: reason } };
     }
@@ -200,7 +200,9 @@ export function createGuard(opts: GuardOptions): Guard {
 }
 
 function changeHash(action: CompiledAction | undefined, actionId: string, input: unknown): string {
-  return inputHash(actionId, action === undefined ? input : wireInput(action, input));
+  if (action === undefined) return inputHash(actionId, input);
+  const { target, sent } = requestIdentity(action, input);
+  return inputHash(target, sent);
 }
 
 interface Settled {

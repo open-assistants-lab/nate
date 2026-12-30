@@ -2,7 +2,10 @@ import { openUnknowns } from "../../runtime/index.ts";
 import { Conversation } from "../../server/local.ts";
 import type { Command } from "../command.ts";
 import { describeActivity, exchange, sessionReceipts, summarize, withAssistant } from "../assistant-run.ts";
-import { projectRoot, requirePerson } from "../project.ts";
+import { isDeployed, projectRoot, requirePerson } from "../project.ts";
+
+/** The deployed copy keeps its own record of uncertain changes, so a local run could repeat one of them. */
+const HELD = "A deployed copy exists, so changes made here are checked but not sent. Use the deployed assistant for real changes.";
 
 export const askCommand: Command = {
   summary: "Ask an assistant one message as a person, and show what it did",
@@ -20,6 +23,7 @@ export const askCommand: Command = {
     const confirm = args.flag("confirm");
     const root = await projectRoot(args, ctx);
     await requirePerson(root, person);
+    const held = await isDeployed(root) ? [HELD] : [];
 
     const outcome = await withAssistant(root, assistant, ctx, async (app) => {
       const talk = new Conversation(app, person);
@@ -48,10 +52,11 @@ export const askCommand: Command = {
           }
         : undefined;
     return {
-      lines: [`Reply:`, reply.text, ...confirmationLines, "", ...describeActivity(activity)],
+      lines: [...held, `Reply:`, reply.text, ...confirmationLines, "", ...describeActivity(activity)],
       data: {
         assistant,
         as: person,
+        changesHeld: held.length > 0,
         status: reply.status,
         reply: reply.text,
         confirmations,

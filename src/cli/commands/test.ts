@@ -34,7 +34,7 @@ export const testCommand: Command = {
         results.push({ assistant: id, passed: 0, failed: 0, cases: [] });
         continue;
       }
-      const run = await withAssistant(root, id, ctx, (app) => runTests({ root, assistant: id, app }), { NATE_TEST_RUN: "1" });
+      const run = await withAssistant(root, id, ctx, (app) => runTests({ root, assistant: id, app }), { testRun: true });
       results.push({ assistant: id, ...run });
     }
 

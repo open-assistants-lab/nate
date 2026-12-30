@@ -24,6 +24,12 @@ export async function serviceHealth(opts: { port: number; assistant: string; sec
   await health.body?.cancel();
   if (!health.ok) return "unhealthy";
 
+  // Asked without a token first, so a program that is not ours is never handed one.
+  const closed = await get(`${base}/eve/v1/session/none/stream`);
+  if (closed === undefined) return "unreachable";
+  await closed.body?.cancel();
+  if (closed.status !== 401) return "not ours";
+
   const person = Object.keys(opts.people).sort()[0];
   if (opts.secret === undefined || person === undefined) return "unverified";
   let token: string;

@@ -52,3 +52,19 @@ test("stopping nate at any moment leaves nothing running, and a second run waits
   }
   assert.equal((await nate(root, "ask", "stock_checker", "--as", "maria", "hi")).code, 0);
 });
+
+test("a local conversation does not make real changes once a deployed copy exists, and tests leave no receipts", async (t) => {
+  const { mkdir } = await import("node:fs/promises");
+  const api = await startHarbourApi();
+  const root = await harbourProject(api.url);
+  t.after(async () => { await api.close(); await rm(root, { recursive: true, force: true }); });
+  await writeFile(join(root, "assistants/stock_checker/tests.yaml"), "tests:\n  - { name: a, as: maria, ask: 'call:shop_list_counts {\"siteId\":\"harbour\"}', expect: { denied: true } }\n");
+  assert.equal((await nate(root, "test")).code, 0);
+  assert.deepEqual(JSON.parse((await nate(root, "receipts", "--json")).out).receipts, []);
+  await mkdir(join(root, ".nate/deploy"), { recursive: true });
+  await writeFile(join(root, ".nate/deploy/compose.yaml"), "services: {}\n");
+  const run = await nate(root, "ask", "stock_checker", "--as", "olive", 'call:shop_set_price {"siteId":"north","itemId":"sourdough","price":3}');
+  assert.match(run.out, /not sent/i);
+  assert.match(run.out, /deployed copy/);
+  assert.equal(api.state.prices["north/sourdough"], 8);
+});

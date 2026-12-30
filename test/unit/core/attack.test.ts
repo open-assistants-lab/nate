@@ -89,3 +89,28 @@ test("connect writes the inputs down, so an engineer can see and remove one", as
   await nate(root, "connect", "again", "--spec", spec, "--auth", "none", "--scope", "siteId", "--write", "setPrice");
   assert.match(await readFile(join(root, "systems/again.yaml"), "utf8"), /set_price:[\s\S]*inputs:\s*\n\s*- siteId\s*\n\s*- itemId\s*\n\s*- price\s*\n\s*- cost/);
 });
+
+test("two names for one endpoint are caught even when its placeholders are named differently", async (t) => {
+  const root = await project(t);
+  const spec = join(root, "systems/shop.openapi.json");
+  const doc = JSON.parse(await readFile(spec, "utf8"));
+  const put = structuredClone(doc.paths["/sites/{siteId}/prices/{itemId}"].put);
+  put.operationId = "setPriceAgain";
+  put.parameters[0].name = "shopId";
+  doc.paths["/sites/{shopId}/prices/{itemId}"] = { put };
+  await writeFile(spec, JSON.stringify(doc));
+  const system = join(root, "systems/shop.yaml");
+  await writeFile(system, `${await readFile(system, "utf8")}  again: { operation: setPriceAgain, effect: write, scopeParam: shopId }\n`);
+  const file = join(root, "assistants/stock_checker/assistant.yaml");
+  await writeFile(file, (await readFile(file, "utf8")).replace("shop.set_price]", "shop.set_price, shop.again]"));
+  await assert.rejects(async () => compileAssistant(await loadProject(root), "stock_checker"), /same change/);
+});
+
+test("revoke succeeds when the deployed copy has never heard of the person", async (t) => {
+  const root = await project(t);
+  await mkdir(join(root, ".nate/deploy/access"), { recursive: true });
+  await writeFile(join(root, ".nate/deploy/compose.yaml"), "services: {}\n");
+  await writeFile(join(root, ".nate/deploy/access/people.yaml"), "people: {}\n");
+  const run = await nate(root, "revoke", "sam");
+  assert.equal(run.code, 0, run.err);
+});

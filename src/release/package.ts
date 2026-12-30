@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdir, readFile, rm, stat, unlink } from "node:fs/promises";
+import { mkdir, readFile, readdir, rm, stat, unlink } from "node:fs/promises";
 import { join, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 import { ProjectError } from "../core/errors.ts";
@@ -69,8 +69,9 @@ export async function buildPackage(root: string, outDir?: string): Promise<Built
   }
   const composeProject = composeProjectName(project);
 
-  await rm(dir, { recursive: true, force: true });
-  await mkdir(dir, { recursive: true });
+  // A running container has access/ mounted. Replacing the folder would cut it off from every later change.
+  await mkdir(join(dir, "access"), { recursive: true });
+  for (const name of await readdir(dir)) if (name !== "access") await rm(join(dir, name), { recursive: true, force: true });
   const warnings: string[] = [];
   const telegramCount = ids.filter((id) => project.assistants[id]!.file.channels.telegram !== undefined).length;
   const services = planServices(project);

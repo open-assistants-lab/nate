@@ -180,7 +180,7 @@ export function compileAssistant(project: Project, id: string): CompiledAssistan
  * repeat what the other is unsure about. So a change belongs to one assistant, under one name.
  */
 function checkWriteOwners(project: Project, id: string, actions: CompiledAction[]): void {
-  const change = (action: CompiledAction) => `${action.method} ${action.baseUrl.replace(/\/+$/, "")}${action.path}`;
+  const change = (action: CompiledAction) => `${action.method} ${action.baseUrl.replace(/\/+$/, "")}${action.path.replace(/\{[^}]+\}/g, "{}")}`;
   const mine = new Map<string, string>();
   for (const action of actions) {
     if (action.effect !== "write") continue;

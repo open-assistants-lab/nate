@@ -35,9 +35,11 @@ export const tokenCommand: Command = {
         hint: "Add NATE_WEB_SECRET=<at least 32 random characters> to .env. Never commit it or share it.",
       });
     }
+    ctx.progress(`Valid for ${LIFETIME_S / 60} minutes. Send it as: Authorization: Bearer <token>`);
     const token = mintWebToken({ person, assistant, secret, lifetimeS: LIFETIME_S });
     return {
-      lines: [token, `Valid for ${LIFETIME_S / 60} minutes. Send it as: Authorization: Bearer <token>`],
+      // Only the token, so `$(nate token ...)` works.
+      lines: [token],
       data: { token, person, assistant, expiresAt: new Date(Date.now() + LIFETIME_S * 1000).toISOString() },
     };
   },

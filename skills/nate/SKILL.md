@@ -32,6 +32,7 @@ nate check
 - Read `systems/<id>.yaml` after connecting, and remove what staff should not see or send. This is the most common mistake. `response.fields` limits what comes back; `inputs` limits what can be sent. A confidential value such as cost often appears in both.
 - For one person, narrow further with `--field` on `nate allow`.
 - An API on your own machine works as `http://127.0.0.1:<port>` both locally and once deployed: Nate translates the address for the container. If the server should use a different address, set `NATE_<SYSTEM>_DEPLOYED_BASE_URL` in `.env`.
+- To add an action after connecting, copy one in `systems/<id>.yaml` and change its `operation`. `connect` does not run twice for one system.
 - A change (write) can belong to only one assistant. Reads can be shared.
 - Write `assistants/<id>/instructions.md` in the business's own words: what counts as late, what to say when something is missing, what to leave to a person.
 
@@ -72,6 +73,8 @@ nate deploy
 ```
 
 This saves a release and writes `.nate/deploy/`: a Compose file, one app per assistant and a README for whoever runs the server. Show the person the access list it prints and get their yes before `nate deploy --up` or before anything goes to a real server.
+
+Once a deployed copy exists, `nate ask` and `nate dev` check changes but do not send them. Real changes go through the deployed assistant. Use `nate receipts --deployed` and `nate resolve ... --deployed` for what happened there. To connect a website, follow `docs/guides/website.md`.
 
 Each assistant keeps its own `port` from `assistant.yaml`. If something else uses it, change it there.
 

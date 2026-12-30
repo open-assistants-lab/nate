@@ -10,7 +10,7 @@ import { ReceiptLog, createGuard, type ActionParam, type CompiledAction, type Gr
 
 type Seen = { method: string; url: string; body: string; headers: IncomingMessage["headers"] };
 
-async function setup(t: TestContext, over: Partial<CompiledAction>, grant: Partial<Grant>, reply: (res: ServerResponse, n: number) => void, env = {}) {
+async function setup(t: TestContext, over: Partial<CompiledAction>, grant: Partial<Grant>, reply: (res: ServerResponse, n: number) => void, env = {}, second?: Partial<CompiledAction>) {
   const seen: Seen[] = [];
   const server = createServer(async (req, res) => {
     let body = "";
@@ -26,11 +26,11 @@ async function setup(t: TestContext, over: Partial<CompiledAction>, grant: Parti
   };
   const receipts = new ReceiptLog(join(await mkdtemp(join(tmpdir(), "nate-review-")), "r.jsonl"));
   const guard = createGuard({
-    config: { business: "b", timezone: "UTC", assistant: "a", name: "A", revision: "r", actions: [action] },
-    loadPeople: async () => ({ maria: { id: "maria", name: "Maria", grants: [{ action: "shop.act", scopes: "*", ...grant }] } }), receipts, env,
+    config: { business: "b", timezone: "UTC", assistant: "a", name: "A", revision: "r", actions: second === undefined ? [action] : [action, { ...action, ...second }] },
+    loadPeople: async () => ({ maria: { id: "maria", name: "Maria", grants: [{ action: "shop.act", scopes: "*", ...grant }, { action: "shop.again", scopes: "*", mode: "direct" }] } }), receipts, env,
   });
   let n = 0;
-  const run = (input: unknown) => guard.run({ personId: "maria", actionId: "shop.act", input, session: "s", call: `c${++n}`, confirmed: true });
+  const run = (input: unknown, actionId = "shop.act", confirmed = true) => guard.run({ personId: "maria", actionId, input, session: "s", call: `c${++n}`, confirmed });
   return { run, seen, action, receipts };
 }
 const json = (value: unknown, status = 200) => (res: ServerResponse) => void res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(value));
@@ -89,4 +89,27 @@ test("a value cannot forge or hide a line of the confirmation", () => {
   assert.equal(text.split("\n").filter((l) => l.startsWith("qty:")).length, 1);
   assert.match(text, /shop\.act/);
   assert.doesNotMatch(text, /\u202e/);
+});
+
+test("the same request under another action name is still the same uncertain change", async (t) => {
+  const s = await setup(t, { effect: "write", method: "POST", path: "/orders/{id}/cancel", params: [p("id", "path", undefined, true)] }, { mode: "direct" },
+    (res, n) => (n === 1 ? void res.req.socket.destroy() : json({})(res)), {}, { id: "shop.again", path: "/orders/{orderId}/cancel", params: [p("orderId", "path", undefined, true)] });
+  assert.equal((await s.run({ id: "77" })).status, "unknown");
+  assert.equal((await s.run({ orderId: "77" }, "shop.again")).status, "denied");
+  assert.equal((await s.run({ orderId: "78" }, "shop.again")).status, "ok");
+  assert.equal(s.seen.length, 2);
+});
+
+test("a value that cannot be sent as shown is refused before anyone confirms it", async (t) => {
+  const s = await setup(t, { effect: "write", method: "POST", params: [p("filter", "query", {}), p("ids", "query", { type: "array" })] }, {}, json({}));
+  for (const input of [{ filter: { site: "north" } }, { ids: [{ id: 1 }] }, { ids: [["a"]] }]) assert.equal((await s.run(input)).status, "denied", JSON.stringify(input));
+  assert.equal((await s.run({ filter: "a", ids: [1, "b"] })).status, "ok");
+  assert.equal(s.seen[0]!.url, "/x?filter=a&ids=1&ids=b");
+});
+
+test("an unresolved change says so, instead of asking to confirm again", async (t) => {
+  const s = await setup(t, { effect: "write", method: "POST" }, {}, (res) => void res.req.socket.destroy());
+  await s.run({});
+  const again = await s.run({}, "shop.act", false);
+  assert.match(JSON.stringify(again), /unresolved/);
 });

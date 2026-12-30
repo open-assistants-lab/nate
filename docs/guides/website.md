@@ -117,7 +117,7 @@ Each of these means the conversation cannot go on. Tell the person their access 
 |---|---|---|
 | `401` | The token was refused: wrong or old `NATE_WEB_SECRET`, an expired token, or the person is no longer in `people.yaml`. | Start a new conversation. If the person is no longer listed, they cannot sign in. |
 | `403` on the first message | The person's access changed since the conversation began. | Start a new conversation. |
-| `404` | The session is not one this person can use: it was made by someone else, or it no longer exists. | Start a new conversation. |
+| `404` | Reading a session this person cannot use: it was made by someone else, or it no longer exists. Sending to one gives `409`. | Start a new conversation. |
 | `409` | The session is no longer active (it ended, or its access changed). | Start a new conversation. |
 
 A `409` can also mean the session cannot take the message yet. The example avoids that by refusing a new message while a confirmation is pending. Answer the confirmation first.
@@ -140,3 +140,7 @@ Its person picker is a stand-in for a real login. It lists the people in `people
 - Ask for a change, then Cancel it. The business system must not change.
 - Remove that person from `people.yaml` and run `nate sync-access` on a deployed project. Their next message must be refused, and an old conversation must not continue.
 - Run `nate status`. Each port should say `ok`, not `not ours` or `unverified`.
+
+## Requests from other websites
+
+Your sign-in and message routes need the protection any login needs. Accept only `application/json`, refuse an `Origin` that is not your own, use `HttpOnly`, `Secure` and `SameSite` cookies, and serve the site over HTTPS. The example does the first two. It leaves out `Secure`, because it runs on plain HTTP on your own machine.

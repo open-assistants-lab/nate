@@ -3,7 +3,7 @@ import { Readable } from "node:stream";
 import { Conversation, type RunningApp } from "../../server/local.ts";
 import type { Command, Context } from "../command.ts";
 import { describeActivity, exchange, sessionReceipts, summarize, withAssistant } from "../assistant-run.ts";
-import { projectRoot, requirePerson } from "../project.ts";
+import { isDeployed, projectRoot, requirePerson } from "../project.ts";
 
 interface Turn {
   you: string;
@@ -13,6 +13,9 @@ interface Turn {
   used: string[];
   denied: { action: string; reason: string }[];
 }
+
+/** The deployed copy keeps its own record of uncertain changes, so a local run could repeat one of them. */
+const HELD = "A deployed copy exists, so changes made here are checked but not sent. Use the deployed assistant for real changes.";
 
 export const devCommand: Command = {
   summary: "Talk to an assistant as a person, in a conversation on stdin",
@@ -27,9 +30,11 @@ export const devCommand: Command = {
     const person = args.required("as");
     const root = await projectRoot(args, ctx);
     await requirePerson(root, person);
+    const held = await isDeployed(root) ? [HELD] : [];
 
     // With --json the conversation goes to stderr, so stdout holds exactly one object at the end.
     const write = (text: string) => (ctx.json ? ctx.io.stderr : ctx.io.stdout).write(text);
+    for (const line of held) write(`${line}\n`);
     const turns = await withAssistant(root, assistant, ctx, (app) => converse(app, person, ctx, write));
     return { data: { assistant, as: person, turns }, next: `nate test ${assistant}` };
   },
