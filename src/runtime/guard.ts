@@ -198,12 +198,14 @@ function settledFields(decision: Allowed, settled: Settled): Partial<Receipt> {
 /** Maps what the business system said to a result and a receipt outcome. Upstream bodies are never returned. */
 function settle(action: CompiledAction, outcome: CallOutcome, decision: Allowed, isWrite: boolean, id: string): Settled {
   if (outcome.kind === "not_sent") return failed(outcome.reason);
-  if (outcome.kind === "uncertain") return isWrite ? unknownResult(outcome.reason, id) : failed(outcome.reason);
+  if (outcome.kind === "uncertain") {
+    return isWrite ? unknownResult(outcome.reason, id) : failed(`${action.id} did not get a complete reply. Nothing was changed; it is safe to ask again.`);
+  }
 
   const { status, body } = outcome;
   const succeeded = status >= 200 && status < 300;
   const notJson = outcome.invalidJson === true;
-  if (isWrite && (status === 408 || status >= 500 || (succeeded && notJson))) {
+  if (isWrite && (status === 408 || status >= 500 || (status >= 300 && status < 400) || (succeeded && notJson))) {
     const detail = succeeded ? "a reply that is not JSON" : `HTTP ${status}`;
     return unknownResult(`${action.id} returned ${detail}. The change may or may not have happened.`, id);
   }

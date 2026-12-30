@@ -6,3 +6,4 @@ export * from "./http.ts";
 export * from "./people.ts";
 export * from "./receipts.ts";
 export * from "./types.ts";
+export * from "./web-token.ts";

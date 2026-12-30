@@ -231,3 +231,13 @@ describe("guard: resolve", () => {
     await assert.rejects(h.guard.resolve("0123456789abcdef", "happened", "maria"), /not an open unknown/);
   });
 });
+
+describe("guard: a redirect after a write", () => {
+  it("is unknown, because many systems redirect after saving", async (t) => {
+    const h = await harness(t, { handler: (_request, response) => { response.writeHead(303, { location: "/done" }).end(); } });
+    const result = await h.guard.run(writeCall({ call: "c1" }));
+    assert.equal(result.status, "unknown");
+    assert.equal((await h.guard.run(writeCall({ call: "c2" }))).status, "denied");
+    assert.equal(h.server.requests.length, 1);
+  });
+});
