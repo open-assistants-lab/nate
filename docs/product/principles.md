@@ -1,0 +1,8 @@
+# Product principles
+
+- Start small. Measure idle memory, startup time, recovery and cost per verified outcome before adding infrastructure.
+- Keep self-hosting viable without a managed Nate account. Allow the business to choose its infrastructure, channels, integrations and identity source.
+- Start with Eve. Keep the agent's business rules and tests independent of runtime internals. Expose capability gaps instead of quietly changing behaviour.
+- Target the breadth of the [Open Assistants model catalogue](https://openassistants.org/models/) over time. Distinguish listed, connected, verified for a task and permitted by the customer.
+- Treat prompts as guidance, not authority. Enforce access at the operation and verify that recipients may receive the result.
+- Show evidence. A finished run, an approved request and a verified business change are three different claims.
