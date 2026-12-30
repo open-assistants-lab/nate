@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import YAML from "yaml";
@@ -38,6 +39,7 @@ export interface AddAssistantOptions {
 export async function createProject(dir: string, opts: CreateProjectOptions): Promise<string[]> {
   const nate: NateFile = {
     nate: 1,
+    id: newProjectId(opts.business),
     business: opts.business,
     timezone: opts.timezone,
     model: opts.model ?? { provider: "anthropic", name: "claude-haiku-5-5" }
@@ -63,6 +65,12 @@ export async function createProject(dir: string, opts: CreateProjectOptions): Pr
     await writeFileAtomic(join(dir, name), text);
   }
   return writes.map(([name]) => name);
+}
+
+/** `<business>-<six random hex digits>`. Two folders of one business still get different ids. */
+export function newProjectId(business: string): string {
+  const slug = business.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 33).replace(/-+$/, "");
+  return `${slug || "project"}-${randomBytes(3).toString("hex")}`;
 }
 
 /** Adds an assistant with its starter instructions and an empty test list. Returns the files written, relative to the project. */
@@ -180,7 +188,7 @@ function readme(business: string): string {
     "",
     "A Nate business project. It turns the APIs this business uses into assistants with limited access.",
     "",
-    "- `nate.yaml`: the business name, time zone and model.",
+    "- `nate.yaml`: the business name, time zone, model and id. The id names the deployed containers, so keep it to this folder.",
     "- `systems/`: each API an assistant may use, with its pinned API description.",
     "- `assistants/`: one folder per assistant: purpose, actions, instructions and example tests.",
     "- `people.yaml`: who may use which assistant, and with which scope.",

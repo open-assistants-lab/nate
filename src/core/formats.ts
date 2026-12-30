@@ -61,8 +61,12 @@ const ModelSchema = z.strictObject({
   }
 });
 
+/** Names the deployed compose project, so two folders with one id would share containers. */
+const ProjectIdSchema = z.string().regex(/^[a-z0-9][a-z0-9-]{2,40}$/, "id must be 3 to 41 lower-case letters, digits or hyphens, such as harbour-bakery-a1b2c3");
+
 export const NateFileSchema = z.strictObject({
   nate: z.literal(1),
+  id: ProjectIdSchema.optional(),
   business: NonEmpty,
   timezone: TimezoneSchema,
   model: ModelSchema

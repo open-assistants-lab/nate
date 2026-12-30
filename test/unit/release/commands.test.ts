@@ -3,7 +3,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { releaseCommands } from "../../../src/release/commands.ts";
-import { releaseProject, removeProject } from "./support.ts";
+import { fakeAssistant, releaseProject, removeProject, servePort } from "./support.ts";
 
 function context(root: string, json = false) {
   const out: string[] = [];
@@ -129,6 +129,34 @@ describe("releaseCommands", () => {
     const data = result.data as { release: { number: number }; services: { assistant: string; port: number; health: string }[] };
     assert.equal(data.release.number, 1);
     assert.equal(data.services[0]!.port, 4100);
-    assert.ok(["ok", "unreachable", "unhealthy"].includes(data.services[0]!.health));
+    assert.ok(["ok", "unverified", "not ours", "unhealthy", "unreachable"].includes(data.services[0]!.health));
+  });
+
+  it("status says ok only when the port answers as this assistant", async (t) => {
+    const root = await releaseProject();
+    t.after(() => removeProject(root));
+    const ours = await fakeAssistant();
+    t.after(() => ours.close());
+    await servePort(root, ours.port);
+    await releaseCommands.release!.run([], context(root).ctx);
+    const status = context(root, true);
+    const result = await releaseCommands.status!.run([], status.ctx);
+    const data = result.data as { services: { health: string }[] };
+    assert.equal(data.services[0]!.health, "ok");
+    assert.doesNotMatch(status.out.join("\n"), /Warning/);
+  });
+
+  it("status says not ours, with a hint about port:, when another program answers the port", async (t) => {
+    const root = await releaseProject();
+    t.after(() => removeProject(root));
+    const other = await fakeAssistant({ refuseAll: true });
+    t.after(() => other.close());
+    await servePort(root, other.port);
+    await releaseCommands.release!.run([], context(root).ctx);
+    const status = context(root);
+    const result = await releaseCommands.status!.run([], status.ctx);
+    assert.equal(result.code, 0);
+    assert.match(status.out.join("\n"), new RegExp(`127\\.0\\.0\\.1:${other.port}  not ours`));
+    assert.match(status.out.join("\n"), /Warning: .*answers, but not as stock_checker.*port: in assistants\/stock_checker\/assistant\.yaml/);
   });
 });

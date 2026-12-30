@@ -80,6 +80,23 @@ describe("buildPackage", () => {
     assert.deepEqual(await textUnder(dir), before);
   });
 
+  it("names the compose project after the project's id, so two folders cannot share one", async (t) => {
+    const root = await twoAssistantProject(t);
+    const { dir, project } = await buildPackage(root);
+    assert.equal(project, "nate-harbour-bakery-a1b2c3");
+    assert.equal((await compose(dir)).name, "nate-harbour-bakery-a1b2c3");
+  });
+
+  it("refuses a project with no id, and gives the exact line to add", async (t) => {
+    const root = await twoAssistantProject(t);
+    const nate = join(root, "nate.yaml");
+    await writeFile(nate, (await readFile(nate, "utf8")).replace("id: harbour-bakery-a1b2c3\n", ""));
+    await createRelease(root);
+    await assert.rejects(buildPackage(root), (error: unknown) => error instanceof ProjectError
+      && /has no id/.test(error.message)
+      && /^id: harbour-bakery-[0-9a-f]{6}$/m.test(error.hint ?? ""));
+  });
+
   it("refuses an output folder that contains the business project", async (t) => {
     const root = await twoAssistantProject(t);
     await assert.rejects(buildPackage(root, "."), (error: unknown) => error instanceof ProjectError && /contains the business project/.test(error.message));
@@ -97,6 +114,16 @@ describe("buildPackage", () => {
       assert.match(dockerfile, /eve build/);
       assert.match(dockerfile, /"start", "--host", "0\.0\.0\.0"\]$/m);
       assert.doesNotMatch(dockerfile, /sk-|secret/i);
+    }
+  });
+
+  it("gives each packaged app an admin script that runs in the container, at the path the CLI uses", async (t) => {
+    const root = await twoAssistantProject(t);
+    const { dir, services } = await buildPackage(root);
+    for (const { assistant } of services) {
+      const script = await readFile(join(dir, "apps", assistant, "agent/admin.ts"), "utf8");
+      assert.match(script, /runAdmin\(config, process\.argv\.slice\(2\)/);
+      assert.ok((await filesUnder(join(dir, "apps", assistant, "agent/lib/eve"))).includes("admin.ts"));
     }
   });
 
@@ -178,7 +205,7 @@ describe("compose.yaml", () => {
   it("names the model's key variable for an Anthropic model", async (t) => {
     const root = await releaseProject();
     t.after(() => removeProject(root));
-    await writeFile(join(root, "nate.yaml"), "nate: 1\nbusiness: Harbour Bakery\ntimezone: Australia/Sydney\nmodel: { provider: anthropic, name: claude-haiku-5-5 }\n");
+    await writeFile(join(root, "nate.yaml"), "nate: 1\nid: harbour-bakery-a1b2c3\nbusiness: Harbour Bakery\ntimezone: Australia/Sydney\nmodel: { provider: anthropic, name: claude-haiku-5-5 }\n");
     await createRelease(root);
     const { dir, requiredEnv } = await buildPackage(root);
     assert.ok(requiredEnv.includes("ANTHROPIC_API_KEY"));
@@ -212,6 +239,7 @@ describe("generated files", () => {
     for (const text of [
       "127.0.0.1:4100", "127.0.0.1:4101", "/eve/", "/.well-known/workflow/", "/eve/v1/telegram",
       "secret_token", "allowed_updates", "callback_query", "nate rollback", "nate sync-access", "docker compose --env-file ../../.env up", "docker compose --env-file ../../.env down",
+      "nate receipts --deployed", "nate receipts --open", "nate resolve <receipt> happened|did-not-happen --by <person> --deployed", "docs/guides/website.md",
     ]) {
       assert.ok(readme.includes(text), `README is missing ${text}`);
     }

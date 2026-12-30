@@ -1,0 +1,142 @@
+# Connect a website to an assistant
+
+**For the engineer connecting a business's own website to a deployed assistant.** Synthetic examples only. The assistant's HTTP API is Eve's default API under `/eve/v1`, as documented in `node_modules/eve/docs/channels/eve.mdx`. Nate adds the token check and the access rules. A runnable example is in `examples/website/`.
+
+## How the pieces fit
+
+```text
+browser  --(cookie, no token)-->  website server  --(Bearer token minted here)-->  assistant
+                                  signs the person in,                             /eve/v1 on 127.0.0.1:<port>
+                                  keeps the token,                                 (through the HTTPS proxy in production)
+                                  shows only the assistant's text
+```
+
+- The website's server signs the person in with the website's own login. It mints a short-lived token for that person and calls the assistant with it.
+- The browser never sees a token, the secret, or the assistant's address. It talks to the website only.
+- The assistant checks each token, and checks the person against `people.yaml` on every request. Removing access takes effect on the next request.
+
+## 1. Deploy, and share the secret with the website's server only
+
+Run `nate deploy --up` in the project. Each assistant then listens on `127.0.0.1:<port>`. Its `port:` is in `assistants/<name>/assistant.yaml`.
+
+Put the secret in the project's `.env` as `NATE_WEB_SECRET`, at least 32 characters. The assistant and the website's server must have the same value. Put it in the website server's environment. Never put it in a page, a URL, a log or a shared file.
+
+## 2. Mint a token on the website's server
+
+A token is a JWT signed with HS256, with these claims:
+
+| Claim | Value |
+|---|---|
+| `sub` | The person's id in `people.yaml`, for example `maria` |
+| `aud` | The assistant's folder name, for example `stock_checker` |
+| `iat` | Now, in seconds since 1970 |
+| `exp` | At most one hour after `iat`. Ten minutes is plenty: mint a new one for each page or request |
+
+The website's server mints it after it has signed the person in. This is the whole thing in Node 24, with no package:
+
+```js
+import { createHmac } from "node:crypto";
+
+// On the website's server, after it has signed the person in. Never in the browser.
+export function mintToken(person) {
+  // Ten minutes: the assistant accepts at most one hour.
+  const now = Math.floor(Date.now() / 1000);
+  const secret = process.env.NATE_WEB_SECRET;
+  const encode = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  const head = `${encode({ alg: "HS256", typ: "JWT" })}.${encode({ sub: person, aud: "stock_checker", iat: now, exp: now + 600 })}`;
+  const signature = createHmac("sha256", secret).update(head).digest("base64url");
+  return `${head}.${signature}`;
+}
+```
+
+Any JWT library works if it signs HS256 and sets those claims. For example, `jwt.sign({ sub, aud }, secret, { algorithm: "HS256", expiresIn: "10m" })` with `iat` set by the library.
+
+Never mint in the browser: the secret would be in the page.
+
+## 3. Reverse proxy paths
+
+Put HTTPS in front of the assistant's port. Forward these paths to it, and nothing else:
+
+- `/eve/`
+- `/.well-known/workflow/`
+
+Set the assistant's public address in `.env` as `<NAME>_PUBLIC_URL`, for example `STOCK_CHECKER_PUBLIC_URL=https://stock.example.com`. The deploy README lists the variable for each assistant.
+
+If the website's server runs on the same machine, it can call `http://127.0.0.1:<port>` directly. Either way the call is made by the website's server, so the browser needs no CORS access.
+
+## 4. Have a conversation
+
+Use `eve/client` from the website's server. Create a client for each request, so each call carries the current token:
+
+```js
+import { Client } from "eve/client";
+
+const client = (person) => new Client({
+  baseUrl: process.env.ASSISTANT_URL,
+  headers: () => ({ authorization: `Bearer ${mintToken(person)}` }),
+});
+```
+
+**Start a conversation with a first message.** Keep `session.state` with the person's conversation on the server, and nowhere else:
+
+```js
+const { session, delivery } = await client(person).sessions.create({ message: "How many sourdough were counted at North Street?" });
+const result = await delivery.result();
+conversation.state = session.state;
+```
+
+**Read the reply.** `result.status` is `completed`, `awaiting-input` (a confirmation is needed; see below), or `failed`. `result.reply` is the text to show. Show it with `textContent`, never as HTML.
+
+**Send a follow-up** in the same conversation. Reattach with the saved state:
+
+```js
+const session = client(person).sessions.attach(conversation.state.sessionId, conversation.state);
+const result = await (await session.send("And at Harbour Quay?")).result();
+conversation.state = session.state;
+```
+
+**Show a pending confirmation, and answer it.** When `result.status` is `awaiting-input`, `result.interactions` lists each change the assistant wants to make. `interaction.request.prompt` is the exact change: the action and every value it will send. Show all of it, escaped, with Confirm and Cancel buttons. Nothing has changed yet.
+
+```js
+// Confirm: approve. Cancel: deny. Both come from the same person's conversation.
+const answers = result.interactions.map((i) => ({ interactionId: i.interactionId, optionId: approve ? "approve" : "deny" }));
+const session = client(person).sessions.attach(conversation.state.sessionId, conversation.state);
+const answered = await (await session.respond(answers)).result();
+conversation.state = session.state;
+```
+
+Keep the pending `interactionId`s on the server with the conversation. Do not accept an answer from the browser that names an interaction the server did not show.
+
+The raw routes are `POST /eve/v1/session` (create, with `message`), `POST /eve/v1/session/<id>` (a follow-up with `message`, or `answers`) and `GET /eve/v1/session/<id>/stream` (events as NDJSON). Prefer `eve/client`, which reads the reply and the pending confirmations for you.
+
+## 5. When the assistant refuses: 401, 404, 409
+
+Each of these means the conversation cannot go on. Tell the person their access changed or they signed out, and that they should start a new conversation. Clear the stored state for that conversation.
+
+| Status | What it means | What the website does |
+|---|---|---|
+| `401` | The token was refused: wrong or old `NATE_WEB_SECRET`, an expired token, or the person is no longer in `people.yaml`. | Start a new conversation. If the person is no longer listed, they cannot sign in. |
+| `403` on the first message | The person's access changed since the conversation began. | Start a new conversation. |
+| `404` | The session is not one this person can use: it was made by someone else, or it no longer exists. | Start a new conversation. |
+| `409` | The session is no longer active (it ended, or its access changed). | Start a new conversation. |
+
+A `409` can also mean the session cannot take the message yet. The example avoids that by refusing a new message while a confirmation is pending. Answer the confirmation first.
+
+The errors from `eve/client` carry the same statuses: `ClientError` has `status`, and `SessionNotActiveError` means the `409` case.
+
+## 6. The example
+
+`examples/website/server.ts` is one file with no framework and no new dependency. It serves a plain page with a chat box and Confirm / Cancel buttons. It mints and keeps the token on the server, and shows only the assistant's text.
+
+```sh
+ASSISTANT_URL=http://127.0.0.1:4100 ASSISTANT=stock_checker NATE_WEB_SECRET=... PEOPLE_FILE=../../people.yaml PORT=8080 node examples/website/server.ts
+```
+
+Its person picker is a stand-in for a real login. It lists the people in `people.yaml` and signs in as the one you choose. Replace it with the website's own sign-in before any real use. Everything else in the example is what the website's server needs.
+
+## Checks before a real user
+
+- Sign in as a person and ask a question for their own site. Ask for another site, and check that nothing from it appears.
+- Ask for a change, then Cancel it. The business system must not change.
+- Remove that person from `people.yaml` and run `nate sync-access` on a deployed project. Their next message must be refused, and an old conversation must not continue.
+- Run `nate status`. Each port should say `ok`, not `not ours` or `unverified`.

@@ -8,6 +8,8 @@ import type { CompiledAssistant } from "../runtime/index.ts";
 const here = dirname(fileURLToPath(import.meta.url));
 /** `.ts` when run from source, `.js` from the built package. The copied files keep their extension. */
 const ext = fileURLToPath(import.meta.url).endsWith(".ts") ? ".ts" : ".js";
+/** Path of the admin script inside a packaged app, relative to its folder. */
+export const ADMIN_SCRIPT = `agent/admin${ext}`;
 const require = createRequire(import.meta.url);
 
 export const APP_DEPENDENCIES = {
@@ -51,8 +53,11 @@ ${authored.trim()}
 `;
 }
 
-/** Writes a complete Eve app. `dir` is replaced. */
-export async function generateEveApp(project: Project, assistantId: string, dir: string, opts: { linkModules?: boolean } = {}): Promise<CompiledAssistant> {
+/**
+ * Writes a complete Eve app. `dir` is replaced. `admin` adds the script that reads and resolves
+ * receipts inside a container; only packaged apps get it.
+ */
+export async function generateEveApp(project: Project, assistantId: string, dir: string, opts: { linkModules?: boolean; admin?: boolean } = {}): Promise<CompiledAssistant> {
   const config = compileAssistant(project, assistantId);
   const assistant = project.assistants[assistantId]!;
   const agent = join(dir, "agent");
@@ -75,6 +80,10 @@ export async function generateEveApp(project: Project, assistantId: string, dir:
   if (telegram) await put(`agent/channels/telegram${ext}`, `${imports("nateTelegramChannel")}\nexport default nateTelegramChannel(config, ${JSON.stringify(telegram.botUsername)});\n`);
   for (const action of config.actions) {
     await put(`agent/tools/${action.toolName}${ext}`, `${imports("nateTool")}\nexport default nateTool(config, ${JSON.stringify(action.id)});\n`);
+  }
+  if (opts.admin) {
+    await cp(join(here, `admin${ext}`), join(agent, `lib/eve/admin${ext}`));
+    await put(ADMIN_SCRIPT, `${note}import { config } from "./lib/config${ext}";\nimport { runAdmin } from "./lib/eve/admin${ext}";\n\nprocess.exitCode = await runAdmin(config, process.argv.slice(2), process.env, {\n  out: (text) => process.stdout.write(text),\n  err: (text) => process.stderr.write(text),\n});\n`);
   }
   if (opts.linkModules) {
     // node_modules/eve/package.json -> node_modules

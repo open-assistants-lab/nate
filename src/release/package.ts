@@ -1,11 +1,11 @@
 import { execFile } from "node:child_process";
 import { mkdir, readFile, rm, stat, unlink } from "node:fs/promises";
-import { basename, join, relative, resolve, sep } from "node:path";
+import { join, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 import { ProjectError } from "../core/errors.ts";
 import { writeFileAtomic } from "../core/files.ts";
 import { loadProject, type Project } from "../core/project.ts";
-import { FIRST_PORT } from "../core/scaffold.ts";
+import { FIRST_PORT, newProjectId } from "../core/scaffold.ts";
 import { modelApiKeyEnv } from "../core/formats.ts";
 import { generateEveApp } from "../eve/generate.ts";
 import { parsePeople, type CompiledAssistant } from "../runtime/index.ts";
@@ -26,6 +26,8 @@ export interface PackageService {
 
 export interface BuiltPackage {
   dir: string;
+  /** The compose project name. Two folders must never share one: each one's id is its own. */
+  project: string;
   services: PackageService[];
   /** Host variable names the server needs. Names only: values are never written. */
   requiredEnv: string[];
@@ -65,6 +67,7 @@ export async function buildPackage(root: string, outDir?: string): Promise<Built
       hint: "Add an assistant under assistants/, then run nate release."
     });
   }
+  const composeProject = composeProjectName(project);
 
   await rm(dir, { recursive: true, force: true });
   await mkdir(dir, { recursive: true });
@@ -75,7 +78,7 @@ export async function buildPackage(root: string, outDir?: string): Promise<Built
 
   for (const service of services) {
     const appDir = join(dir, "apps", service.assistant);
-    const config = await generateEveApp(project, service.assistant, appDir);
+    const config = await generateEveApp(project, service.assistant, appDir, { admin: true });
     const locked = await writePackageLock(appDir, service.assistant, warnings);
     await writeFileAtomic(join(appDir, "Dockerfile"), dockerfileText(locked));
     composeServices.push({
@@ -85,17 +88,17 @@ export async function buildPackage(root: string, outDir?: string): Promise<Built
   }
 
   const requiredEnv = [...new Set(composeServices.flatMap((service) => service.env.map((binding) => binding.from)))].sort();
-  await writeFileAtomic(join(dir, "compose.yaml"), composeText({ project: composeProjectName(projectRoot), services: composeServices }));
+  await writeFileAtomic(join(dir, "compose.yaml"), composeText({ project: composeProject, services: composeServices }));
   await writeFileAtomic(join(dir, ".env.example"), envExampleText(requiredEnv));
   await writeFileAtomic(join(dir, "access", "people.yaml"), people);
   await writeFileAtomic(join(dir, "README.md"), readmeText({
     business: project.nate.business,
-    project: composeProjectName(projectRoot),
+    project: composeProject,
     services,
     requiredEnv,
     envFile: join(relative(dir, projectRoot), ".env"),
   }));
-  return { dir, services, requiredEnv, warnings };
+  return { dir, project: composeProject, services, requiredEnv, warnings };
 }
 
 /** Each assistant's own port. One without a port gets the next free one. Status and the package both use this plan. */
@@ -194,8 +197,16 @@ function envPrefix(assistant: string): string {
   return assistant.toUpperCase();
 }
 
-/** A compose project name for this folder. Two projects must not share one, or `down` stops the other's containers. */
-function composeProjectName(root: string): string {
-  const slug = basename(root).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-  return `nate-${slug || "project"}`;
+/**
+ * `nate-<id>`. The id is in nate.yaml, so a copy of the folder shares it, and deploy --up refuses a
+ * second folder with the same compose project. A project without an id cannot be packaged.
+ */
+function composeProjectName(project: Project): string {
+  const id = project.nate.id;
+  if (id === undefined) {
+    throw new ProjectError("nate.yaml has no id, so this project cannot be named apart from other folders.", {
+      hint: `Add this line to nate.yaml, then run nate release and nate deploy again:\nid: ${newProjectId(project.nate.business)}`,
+    });
+  }
+  return `nate-${id}`;
 }
