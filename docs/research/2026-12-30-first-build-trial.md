@@ -22,9 +22,15 @@ Two fresh agents of the same model received the same written brief: a fictional 
 
 The agent using Nate reported 20 points of confusion. The important ones: it could not keep `cost` out of what can be sent, did not know how a website should call the assistant, could not read receipts from a deployed assistant, and `nate status` said "ok" when another program held the port.
 
+### Second trial, after fixes
+
+A third fresh agent repeated the job with the corrected tool and the new website guide. The first assistant took about 11.5 minutes, including an unmeasured wait while a defect it found was fixed. The second took about 1.5 minutes. This time it did show, against running containers, that a lost reply is not sent again (also after a restart), that an old conversation closes when access changes, and that revoking stops a waiting change. "Late", "missing is not zero" and "most urgent" were still untested, because Nate leaves them to the model.
+
+It found two more defects, both fixed: a deployed assistant could not reach a system on the same machine, and packaging again cut a running container off from its access file. That second one refused everyone rather than letting anyone in.
+
 ## Limits
 
-One run each, so the times show direction and nothing more. The two runs shared a machine and collided once over a port. An earlier Nate run was stopped because of a bug in Nate and restarted; its time is not counted. Some times come from file dates. No real model, business system, customer or human engineer was involved. The Eve result was not reviewed for security. Both agents graded their own work.
+One plain Eve run and two Nate runs, so the times show direction and nothing more. The two runs shared a machine and collided once over a port. An earlier Nate run was stopped because of a bug in Nate and restarted; its time is not counted. Some times come from file dates. No real model, business system, customer or human engineer was involved. The Eve result was not reviewed for security. Both agents graded their own work.
 
 ## Conclusions
 
