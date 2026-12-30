@@ -19,6 +19,8 @@ export interface GuardOptions {
   env: Record<string, string | undefined>;
   now?: () => Date;
   timeoutMs?: number;
+  /** Decide and record as usual, but never send a write. For `nate test`. */
+  testRun?: boolean;
 }
 
 export interface RunRequest {
@@ -165,6 +167,12 @@ export function createGuard(opts: GuardOptions): Guard {
     if (earlier.some((receipt) => receipt.phase === "attempted")) return storedResult(earlier, id);
     const open = openUnknowns(all).find((receipt) => receipt.inputHash === changeHash(action, request.actionId, request.input));
     if (open !== undefined) return denyWith(request, action, unresolvedReason(open.id));
+
+    if (opts.testRun === true) {
+      const reason = "Test run: allowed, but not sent.";
+      await receipts.append(receiptFor(request, action, "settled", { scopes: decision.scopes, outcome: "failed", reason }));
+      return { status: "ok", data: { note: reason } };
+    }
 
     const problem = requestProblem(action, request.input, env);
     if (problem !== undefined) {

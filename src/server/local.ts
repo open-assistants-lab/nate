@@ -39,12 +39,26 @@ async function freePort(): Promise<number> {
   });
 }
 
+/** Eve starts processes of its own, so signals go to the whole group. */
+function signalGroup(child: ChildProcess, signal: NodeJS.Signals): void {
+  if (child.pid === undefined) return;
+  try {
+    process.kill(-child.pid, signal);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+  }
+}
+
 function eve(dir: string, args: string[], env: Record<string, string>): { child: ChildProcess; output: () => string } {
   let text = "";
-  const child = spawn(process.execPath, [join(dir, "node_modules/eve/bin/eve.js"), ...args], { cwd: dir, env, stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(process.execPath, [join(dir, "node_modules/eve/bin/eve.js"), ...args], { cwd: dir, env, stdio: ["ignore", "pipe", "pipe"], detached: true });
   const add = (chunk: Buffer) => { text = (text + chunk.toString()).slice(-200_000); };
   child.stdout!.on("data", add);
   child.stderr!.on("data", add);
+  // Whatever ends this process, including a signal while the app is still being built, ends the app too.
+  const end = () => signalGroup(child, "SIGKILL");
+  process.once("exit", end);
+  child.once("exit", () => process.off("exit", end));
   return { child, output: () => text };
 }
 
@@ -66,6 +80,8 @@ export async function startApp(opts: {
   const env: Record<string, string> = {
     ...inherited, ...project, ...opts.env,
     NATE_WEB_SECRET: secret, NATE_PEOPLE_FILE: join(opts.root, "people.yaml"), NATE_DATA_DIR: opts.dataDir,
+    // Eve reports CLI usage to its vendor unless told not to. A customer's assistant should not.
+    EVE_TELEMETRY_DISABLED: "1",
     NODE_ENV: "production", PORT: String(port),
   };
 
@@ -75,10 +91,11 @@ export async function startApp(opts: {
   const server = eve(opts.dir, ["start", "--host", "127.0.0.1", "--port", String(port)], env);
   const url = `http://127.0.0.1:${port}`;
   const stop = async () => {
-    if (server.child.exitCode === null) server.child.kill("SIGTERM");
-    const timer = setTimeout(() => server.child.kill("SIGKILL"), 5000);
+    if (server.child.exitCode === null) signalGroup(server.child, "SIGTERM");
+    const timer = setTimeout(() => signalGroup(server.child, "SIGKILL"), 5000);
     await exited(server.child);
     clearTimeout(timer);
+    signalGroup(server.child, "SIGKILL");
   };
   const deadline = Date.now() + START_TIMEOUT_MS;
   while (true) {

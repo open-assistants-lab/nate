@@ -31,6 +31,7 @@ function guardFor(config: CompiledAssistant): Guard {
     loadPeople: people,
     receipts: new ReceiptLog(join(requiredEnv("NATE_DATA_DIR"), "receipts.jsonl")),
     env: process.env,
+    testRun: process.env.NATE_TEST_RUN === "1",
   }));
 }
 

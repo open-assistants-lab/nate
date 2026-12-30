@@ -141,12 +141,12 @@ function checkActions(project: Project, people: People | undefined, findings: Fi
           hint: "Add response.fields with the fields the assistant needs.",
         });
       }
-      if (definition.effect === "read" && definition.scopeParam !== undefined && definition.response?.scopeField === undefined) {
+      if (definition.effect === "read" && definition.scopeParam !== undefined && definition.response?.scopeField === undefined && definition.response?.systemChecksScope !== true) {
         findings.push({
           level: "warning",
           where,
-          message: `${id} is a scoped read with no scopeField, so it relies on the business system to filter rows by ${definition.scopeParam}.`,
-          hint: `Set response.scopeField to the row field that holds ${definition.scopeParam}, so Nate filters the rows itself.`,
+          message: `${id} is a scoped read with no scopeField, so people limited to a scope get nothing from it.`,
+          hint: `Set response.scopeField to the row field that holds ${definition.scopeParam}, so Nate can check each row. If the business system limits the reply itself, set response.systemChecksScope: true.`,
         });
       }
     }

@@ -237,3 +237,15 @@ describe("syncAccess", () => {
     assert.equal(await readFile(join(dir, "access", "people.yaml"), "utf8"), before);
   });
 });
+
+describe("vendor telemetry", () => {
+  it("is off in the image before anything of Eve's runs", async (t) => {
+    const root = await releaseProject();
+    t.after(() => removeProject(root));
+    await createRelease(root);
+    const { dir } = await buildPackage(root);
+    const dockerfile = await readFile(join(dir, "apps/stock_checker/Dockerfile"), "utf8");
+    assert.ok(dockerfile.includes("ENV EVE_TELEMETRY_DISABLED=1"));
+    assert.ok(dockerfile.indexOf("EVE_TELEMETRY_DISABLED") < dockerfile.indexOf("eve build"));
+  });
+});

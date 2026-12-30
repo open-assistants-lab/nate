@@ -1,6 +1,7 @@
-import { mkdir, readdir } from "node:fs/promises";
+import { rmSync } from "node:fs";
+import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { loadProject } from "../core/index.ts";
+import { ProjectError, loadProject } from "../core/index.ts";
 import { generateEveApp } from "../eve/generate.ts";
 import { ReceiptLog, type Receipt } from "../runtime/index.ts";
 import { Conversation, startApp, type Reply, type RunningApp } from "../server/local.ts";
@@ -8,6 +9,39 @@ import type { Context } from "./command.ts";
 
 /** A confirmation request that is answered yes or no. More than this and the answer counts as failed. */
 const MAX_CONFIRMATIONS = 3;
+
+const SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+
+/** One process per assistant: two servers on one set of receipts could each send the same change. */
+async function lockAssistant(root: string, assistant: string): Promise<() => Promise<void>> {
+  const file = join(dataDirOf(root, assistant), "running.pid");
+  await mkdir(dataDirOf(root, assistant), { recursive: true, mode: 0o700 });
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      await writeFile(file, String(process.pid), { flag: "wx" });
+      const release = () => rmSync(file, { force: true });
+      process.once("exit", release);
+      return async () => { process.off("exit", release); release(); };
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      const pid = Number(await readFile(file, "utf8").catch(() => ""));
+      if (pid > 0 && isAlive(pid)) {
+        throw new ProjectError(`${assistant} is already running in this project (process ${pid}).`, { hint: "Wait for it to finish, or stop it, then try again." });
+      }
+      await rm(file, { force: true });
+    }
+  }
+  throw new ProjectError(`${assistant} could not be locked.`, { file, hint: "Try again. If nothing else is running, delete the file." });
+}
+
+function isAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
 
 export function dataDirOf(root: string, assistant: string): string {
   return join(root, ".nate", "data", assistant);
@@ -22,9 +56,18 @@ export async function withAssistant<T>(
   assistant: string,
   ctx: Context,
   work: (app: RunningApp) => Promise<T>,
+  env: Record<string, string> = {},
 ): Promise<T> {
   const project = await loadProject(root);
   const dir = join(root, ".nate", "build", assistant);
+  const unlock = await lockAssistant(root, assistant);
+  try {
+    return await run();
+  } finally {
+    await unlock();
+  }
+
+  async function run(): Promise<T> {
   ctx.progress(`Building ${assistant}...`);
   await generateEveApp(project, assistant, dir, { linkModules: true });
   await mkdir(dataDirOf(root, assistant), { recursive: true, mode: 0o700 });
@@ -34,13 +77,14 @@ export async function withAssistant<T>(
   const stopThenExit = () => {
     void (app?.stop() ?? Promise.resolve()).finally(() => process.exit(130));
   };
-  process.once("SIGINT", stopThenExit);
+  for (const signal of SIGNALS) process.once(signal, stopThenExit);
   try {
-    app = await startApp({ dir, root, assistant, dataDir: dataDirOf(root, assistant) });
+    app = await startApp({ dir, root, assistant, dataDir: dataDirOf(root, assistant), env });
     return await work(app);
   } finally {
-    process.off("SIGINT", stopThenExit);
+    for (const signal of SIGNALS) process.off(signal, stopThenExit);
     await app?.stop();
+  }
   }
 }
 
