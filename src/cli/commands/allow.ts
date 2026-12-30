@@ -2,7 +2,7 @@ import { allow } from "../../core/index.ts";
 import { canonicalJson } from "../../runtime/canonical.ts";
 import { UsageError, type Command } from "../command.ts";
 import { describeGrants } from "./format.ts";
-import { projectRoot } from "../project.ts";
+import { isDeployed, projectRoot } from "../project.ts";
 
 export const allowCommand: Command = {
   summary: "Give a person access to an action, for some scopes",
@@ -39,7 +39,7 @@ export const allowCommand: Command = {
         ? [`Granted ${action} to ${person}.`, ...describeGrants(person, change.after)]
         : [`No change: ${person} already has this grant for ${action}.`],
       data: { person, action, changed, before: change.before, after: change.after },
-      next: "nate check",
+      next: (await isDeployed(root)) ? "nate sync-access" : "nate check",
     };
   },
 };

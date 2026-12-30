@@ -4,7 +4,7 @@ import { join, relative } from "node:path";
 import { ProjectError } from "../core/errors.ts";
 import { loadPeople } from "../runtime/index.ts";
 import { buildPackage, DEFAULT_PACKAGE_DIR, planServices, syncAccess, type BuiltPackage, type PackageService } from "./package.ts";
-import { createRelease, currentRelease, listReleases, rollback, type Release } from "./releases.ts";
+import { createRelease, releaseForDeploy, currentRelease, listReleases, rollback, type Release } from "./releases.ts";
 
 export interface CommandContext {
   root: string;
@@ -129,12 +129,13 @@ async function waitHealthy(root: string, dir: string, services: PackageService[]
 }
 
 /** The grants that will apply, one row per person and grant. */
-async function accessRows(root: string): Promise<{ person: string; action: string; scopes: string; mode: string }[]> {
+async function accessRows(root: string): Promise<{ person: string; action: string; scopes: string; fields: string; mode: string }[]> {
   const people = await loadPeople(join(root, "people.yaml"));
   return Object.values(people).sort((a, b) => (a.id < b.id ? -1 : 1)).flatMap((person) => person.grants.map((grant) => ({
     person: person.id,
     action: grant.action,
     scopes: grant.scopes === "*" ? "*" : grant.scopes.join(", "),
+    fields: grant.fields?.join(", ") ?? "all the action returns",
     mode: grant.mode ?? "confirm",
   })));
 }
@@ -187,7 +188,7 @@ export const releaseCommands: Record<string, ReleaseCommand> = {
     usage: "nate deploy [--up]",
     run: (args, ctx) => guarded(ctx, async () => {
       const { flags } = parseArgs(args, ["--up"], []);
-      const release = await createRelease(ctx.root);
+      const release = await releaseForDeploy(ctx.root);
       const built: BuiltPackage = await buildPackage(ctx.root);
       const access = await accessRows(ctx.root);
       if (flags.has("--up")) {
@@ -195,7 +196,8 @@ export const releaseCommands: Record<string, ReleaseCommand> = {
         await waitHealthy(ctx.root, built.dir, built.services);
       }
       const lines = [
-        release.unchanged === true ? `No changes since release ${release.number}; using it.` : `${releaseLine(release)} created.`,
+        release.rolledBackFrom !== undefined ? `Using release ${release.number}, because release ${release.rolledBackFrom} was rolled back. To go forward again, run nate release.`
+          : release.unchanged === true ? `No changes since release ${release.number}; using it.` : `${releaseLine(release)} created.`,
         `Package written to ${built.dir}.`,
         ...built.services.map((s) => `  ${s.assistant}  127.0.0.1:${s.port}`),
         ...built.warnings.map((w) => `Warning: ${w}`),

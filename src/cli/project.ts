@@ -41,3 +41,8 @@ async function isFile(file: string): Promise<boolean> {
     return false;
   }
 }
+
+/** A package has its own copy of people.yaml, so a change to access must be copied there too. */
+export async function isDeployed(root: string): Promise<boolean> {
+  return stat(join(root, ".nate/deploy/compose.yaml")).then(() => true, () => false);
+}

@@ -9,6 +9,7 @@ import { devCommand } from "./dev.ts";
 import { newCommand } from "./new.ts";
 import { personCommand } from "./person.ts";
 import { receiptsCommand } from "./receipts.ts";
+import { releaseCliCommands } from "./release.ts";
 import { resolveCommand } from "./resolve.ts";
 import { revokeCommand } from "./revoke.ts";
 import { testCommand } from "./test.ts";
@@ -30,4 +31,5 @@ export const commands: Record<string, Command> = {
   receipts: receiptsCommand,
   resolve: resolveCommand,
   token: tokenCommand,
+  ...releaseCliCommands,
 };

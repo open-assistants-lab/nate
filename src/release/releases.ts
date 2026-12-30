@@ -75,6 +75,19 @@ export async function createRelease(root: string, opts: { note?: string; now?: D
   return release;
 }
 
+/**
+ * The release a deploy should use. Edited files become a new release. Files unchanged since the newest
+ * release do not, so deploying after a rollback keeps the rollback.
+ */
+export async function releaseForDeploy(root: string): Promise<ReleaseResult & { rolledBackFrom?: number }> {
+  const current = await currentRelease(root);
+  const newest = (await listReleases(root)).at(-1);
+  if (current !== undefined && newest !== undefined && newest.number !== current.number && newest.digest === digestFiles(await collectProjectFiles(root))) {
+    return { ...current, unchanged: true, rolledBackFrom: newest.number };
+  }
+  return createRelease(root);
+}
+
 export async function listReleases(root: string): Promise<Release[]> {
   let names: string[];
   try {

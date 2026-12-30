@@ -60,6 +60,27 @@ describe("releaseCommands", () => {
     assert.match(rolled.out.join("\n"), /not rolled back/);
   });
 
+  it("deploy keeps a rollback until the files are edited or released again", async (t) => {
+    const root = await releaseProject();
+    t.after(() => removeProject(root));
+    const instructions = join(root, "assistants/stock_checker/instructions.md");
+    const deployed = async () => {
+      const result = await releaseCommands.deploy!.run([], context(root).ctx);
+      return [(result.data as { release: { number: number } }).release.number, await readFile(join(root, ".nate/deploy/apps/stock_checker/agent/instructions.md"), "utf8")] as const;
+    };
+    await releaseCommands.release!.run([], context(root).ctx);
+    await writeFile(instructions, "A bad idea.\n");
+    await releaseCommands.release!.run([], context(root).ctx);
+    await releaseCommands.rollback!.run([], context(root).ctx);
+    const [kept, text] = await deployed();
+    assert.equal(kept, 1);
+    assert.doesNotMatch(text, /A bad idea/);
+    await writeFile(instructions, "A better idea.\n");
+    const [next, better] = await deployed();
+    assert.equal(next, 3);
+    assert.match(better, /A better idea/);
+  });
+
   it("rejects a rollback number that is not a whole number, and an unknown option", async (t) => {
     const root = await releaseProject();
     t.after(() => removeProject(root));
