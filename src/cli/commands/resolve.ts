@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { compileAssistant, loadPeopleFile, loadProject, ProjectError } from "../../core/index.ts";
 import { createGuard, openUnknowns, ReceiptLog } from "../../runtime/index.ts";
+import { resolveDeployed } from "../../release/deployed.ts";
 import { UsageError, type Command } from "../command.ts";
 import { dataDirOf, listAssistantData } from "../assistant-run.ts";
 import { environmentFor, projectRoot, requirePerson } from "../project.ts";
@@ -12,10 +13,11 @@ const OUTCOMES = {
 
 export const resolveCommand: Command = {
   summary: "Record whether an unknown change happened, after checking the business system",
-  usage: "<receipt> happened|did-not-happen --by <person>",
-  example: "nate resolve 3f9a2c1b8d7e4f60 did-not-happen --by sam",
+  usage: "<receipt> happened|did-not-happen --by <person> [--deployed]",
+  example: "nate resolve 3f9a2c1b8d7e4f60 did-not-happen --by sam --deployed",
   options: {
     by: { type: "string", placeholder: "<person>", description: "The person who checked the business system. They must be in people.yaml." },
+    deployed: { type: "boolean", description: "Resolve in the running deployed assistants (nate deploy --up), not the ones run on this machine." },
   },
   args: [{ name: "receipt" }, { name: "outcome" }],
   async run(args, ctx) {
@@ -28,6 +30,15 @@ export const resolveCommand: Command = {
     const by = args.required("by");
     const root = await projectRoot(args, ctx);
     await requirePerson(root, by);
+
+    if (args.flag("deployed")) {
+      const assistant = await resolveDeployed(root, id, outcome, by);
+      return {
+        lines: [`Resolved ${id} as ${word} by ${by}.`],
+        data: { receipt: id, assistant, outcome: word, by },
+        next: "nate receipts --open --deployed",
+      };
+    }
 
     let found: { assistant: string; log: ReceiptLog } | undefined;
     for (const assistant of await listAssistantData(root)) {

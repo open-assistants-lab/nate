@@ -1,9 +1,12 @@
 import { spawn } from "node:child_process";
-import { stat } from "node:fs/promises";
+import { realpath, stat } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { ProjectError } from "../core/errors.ts";
 import { loadProject } from "../core/project.ts";
-import { loadPeople } from "../runtime/index.ts";
+import { loadPeople, type People } from "../runtime/index.ts";
+import { readProjectEnv } from "../server/local.ts";
+import { runDocker } from "./docker.ts";
+import { serviceHealth, type ServiceHealth } from "./health.ts";
 import { buildPackage, DEFAULT_PACKAGE_DIR, planServices, syncAccess, type BuiltPackage, type PackageService } from "./package.ts";
 import { createRelease, releaseForDeploy, currentRelease, listReleases, releaseProjectDir, rollback, type Release } from "./releases.ts";
 
@@ -78,20 +81,38 @@ function parseArgs(args: string[], flags: string[], values: string[]): { positio
 
 const packageDir = (root: string) => join(root, DEFAULT_PACKAGE_DIR);
 
-async function health(port: number): Promise<"ok" | "unhealthy" | "unreachable"> {
-  try {
-    const response = await fetch(`http://127.0.0.1:${port}/eve/v1/health`, { signal: AbortSignal.timeout(2000) });
-    return response.ok ? "ok" : "unhealthy";
-  } catch {
-    return "unreachable";
-  }
+/** A service with what its port answered. */
+type CheckedService = PackageService & { health: ServiceHealth };
+
+/**
+ * Checks each assistant's port as this assistant, with the project's secret and people. An unreadable
+ * people.yaml leaves nobody to sign in as, so the answer is unverified, not an error.
+ */
+async function checkServices(root: string, services: PackageService[]): Promise<CheckedService[]> {
+  const people: People = await loadPeople(join(root, "people.yaml")).catch((): People => ({}));
+  const secret = (await readProjectEnv(root)).NATE_WEB_SECRET;
+  return Promise.all(services.map(async (service) => ({
+    ...service,
+    health: await serviceHealth({ port: service.port, assistant: service.assistant, secret, people }),
+  })));
+}
+
+/** The assistant that a port in Docker's error message belongs to, if one does. */
+function assistantOnPort(output: string, services: PackageService[]): PackageService | undefined {
+  const taken = /(?:127\.0\.0\.1|0\.0\.0\.0):(\d+)/.exec(output);
+  if (taken === null || !/already allocated|already in use/.test(output)) return undefined;
+  return services.find((service) => service.port === Number(taken[1]));
+}
+
+function changePortHint(assistant: string): string {
+  return `Set port: in assistants/${assistant}/assistant.yaml to a free port, then run nate deploy --up again.`;
 }
 
 /**
  * `docker compose up -d --build` in the package folder. The project's .env is passed with
  * --env-file, so the values never get written into the package.
  */
-async function composeUp(root: string, dir: string): Promise<void> {
+async function composeUp(root: string, dir: string, services: PackageService[]): Promise<void> {
   const envFile = join(root, ".env");
   const hasEnv = await stat(envFile).then(() => true, () => false);
   const args = ["compose", ...(hasEnv ? ["--env-file", envFile] : []), "up", "-d", "--build"];
@@ -105,28 +126,69 @@ async function composeUp(root: string, dir: string): Promise<void> {
       hint: "Install Docker, start it, then run nate deploy --up again."
     })));
     child.on("exit", (code) => {
-      if (code === 0) resolve();
-      else reject(new ProjectError(`docker compose up failed with exit code ${code}.\n${output}`, {
+      if (code === 0) return resolve();
+      const taken = assistantOnPort(output, services);
+      if (taken !== undefined) {
+        return reject(new ProjectError(`Port ${taken.port} is already in use on this machine, so ${taken.assistant} cannot start.`, {
+          hint: changePortHint(taken.assistant),
+        }));
+      }
+      reject(new ProjectError(`docker compose up failed with exit code ${code}.\n${output}`, {
         hint: `Read the message above. The same command can be run in ${dir}.`
       }));
     });
   });
 }
 
-/** Waits until every assistant answers its health check, or says which ones did not. */
-async function waitHealthy(root: string, dir: string, services: PackageService[]): Promise<void> {
+/**
+ * Waits until every assistant is ok or unverified. A port that answers as something else stops at
+ * once: waiting will not change it. Returns what each port answered.
+ */
+async function waitHealthy(root: string, dir: string, services: PackageService[]): Promise<CheckedService[]> {
   const deadline = Date.now() + HEALTH_TIMEOUT_MS;
   for (;;) {
-    const answers = await Promise.all(services.map(async (service) => [service, await health(service.port)] as const));
-    const stuck = answers.filter(([, answer]) => answer !== "ok").map(([service, answer]) => `${service.assistant} (${answer})`);
-    if (stuck.length === 0) return;
+    const checked = await checkServices(root, services);
+    const other = checked.find((service) => service.health === "not ours");
+    if (other !== undefined) {
+      throw new ProjectError(`Port ${other.port} answers, but not as ${other.assistant}: something else holds it.`, {
+        hint: changePortHint(other.assistant),
+      });
+    }
+    const stuck = checked.filter((service) => service.health === "unhealthy" || service.health === "unreachable");
+    if (stuck.length === 0) return checked;
     if (Date.now() > deadline) {
-      throw new ProjectError(`Not healthy after ${HEALTH_TIMEOUT_MS / 1000} seconds: ${stuck.join(", ")}.`, {
+      throw new ProjectError(`Not healthy after ${HEALTH_TIMEOUT_MS / 1000} seconds: ${stuck.map((s) => `${s.assistant} (${s.health})`).join(", ")}.`, {
         hint: `Run docker compose --env-file ${relative(dir, join(root, ".env"))} logs in ${dir} to see why.`
       });
     }
     await new Promise((resolve) => setTimeout(resolve, HEALTH_POLL_MS));
   }
+}
+
+/**
+ * Refuses when a container of this compose project was made from another folder. Two folders with
+ * one id would replace each other's containers, so the second one must change its id first.
+ */
+async function refuseOtherFolder(root: string, built: BuiltPackage): Promise<void> {
+  const listed = await runDocker(built.dir, ["ps", "-a", "--filter", `label=com.docker.compose.project=${built.project}`, "--format", '{{.Label "com.docker.compose.project.working_dir"}}']);
+  if (listed.code !== 0) {
+    throw new ProjectError(`docker ps failed: ${listed.stderr.trim()}`, { hint: "Check that Docker is running, then try again." });
+  }
+  const mine = await realpath(built.dir);
+  const other = listed.stdout.split("\n").map((line) => line.trim()).find((folder) => folder !== "" && folder !== mine);
+  if (other !== undefined) {
+    throw new ProjectError(`${built.project} is already used by another folder, ${other}. Two folders with one id would replace each other's containers.`, {
+      file: other,
+      hint: `Change the id in ${join(root, "nate.yaml")} to one no other folder uses, then run nate release and nate deploy --up.`,
+    });
+  }
+}
+
+/** Starts the package with compose, then waits for every assistant to answer as itself. */
+async function startAndWait(root: string, built: BuiltPackage): Promise<CheckedService[]> {
+  await refuseOtherFolder(root, built);
+  await composeUp(root, built.dir, built.services);
+  return waitHealthy(root, built.dir, built.services);
 }
 
 /** The grants that will apply, one row per person and grant. */
@@ -192,10 +254,8 @@ export const releaseCommands: Record<string, ReleaseCommand> = {
       const release = await releaseForDeploy(ctx.root);
       const built: BuiltPackage = await buildPackage(ctx.root);
       const access = await accessRows(ctx.root);
-      if (flags.has("--up")) {
-        await composeUp(ctx.root, built.dir);
-        await waitHealthy(ctx.root, built.dir, built.services);
-      }
+      const checked = flags.has("--up") ? await startAndWait(ctx.root, built) : undefined;
+      const unverified = (checked ?? []).filter((service) => service.health === "unverified").map((service) => service.assistant);
       const lines = [
         release.rolledBackFrom !== undefined ? `Using release ${release.number}, because release ${release.rolledBackFrom} was rolled back. To go forward again, run nate release.`
           : release.unchanged === true ? `No changes since release ${release.number}; using it.` : `${releaseLine(release)} created.`,
@@ -204,11 +264,13 @@ export const releaseCommands: Record<string, ReleaseCommand> = {
         ...built.warnings.map((w) => `Warning: ${w}`),
         "Access that will apply (person, action, scopes, mode):",
         ...access.map((row) => `  ${row.person}  ${row.action}  ${row.scopes}  ${row.mode}`),
-        flags.has("--up") ? "Started, and every assistant is healthy." : "Not started. Run nate deploy --up to start it.",
+        checked === undefined ? "Not started. Run nate deploy --up to start it."
+          : unverified.length === 0 ? "Started, and every assistant is healthy."
+            : `Started. Health answers, but these could not be verified as their own assistant: ${unverified.join(", ")}. Check that people.yaml has a person in it.`,
       ];
       return {
         text: lines.join("\n"),
-        data: { release, dir: built.dir, services: built.services, requiredEnv: built.requiredEnv, warnings: built.warnings, access, started: flags.has("--up") },
+        data: { release, dir: built.dir, services: built.services, requiredEnv: built.requiredEnv, warnings: built.warnings, access, started: checked !== undefined, ...(checked === undefined ? {} : { health: checked }) },
       };
     }),
   },
@@ -234,13 +296,12 @@ export const releaseCommands: Record<string, ReleaseCommand> = {
     run: (args, ctx) => guarded(ctx, async () => {
       parseArgs(args, [], []);
       const release = (await currentRelease(ctx.root)) ?? null;
-      const services = await Promise.all((release === null ? [] : planServices(await loadProject(releaseProjectDir(ctx.root, release.number), { requirePeople: false }))).map(async (service) => ({
-        ...service,
-        health: await health(service.port),
-      })));
+      const planned = release === null ? [] : planServices(await loadProject(releaseProjectDir(ctx.root, release.number), { requirePeople: false }));
+      const services = await checkServices(ctx.root, planned);
       const lines = [
         release === null ? "No release yet. Run nate release." : `Current: ${releaseLine(release)}, made ${release.at}.`,
         ...services.map((s) => `  ${s.assistant}  127.0.0.1:${s.port}  ${s.health}`),
+        ...services.filter((s) => s.health === "not ours").map((s) => `Warning: 127.0.0.1:${s.port} answers, but not as ${s.assistant}. ${changePortHint(s.assistant)}`),
       ];
       return { text: lines.join("\n"), data: { release, services } };
     }),

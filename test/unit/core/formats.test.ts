@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { modelApiKeyEnv, NateFileSchema, parseYamlFile, SystemFileSchema, TestsFileSchema } from "../../../src/core/formats.ts";
+import { modelApiKeyEnv, NateFileSchema, parseYamlFile, parseYamlText, SystemFileSchema, TestsFileSchema } from "../../../src/core/formats.ts";
 import { ProjectError } from "../../../src/core/errors.ts";
 import { makeTempDir, removeTempDir, writeFiles } from "./support.ts";
 
@@ -134,5 +134,24 @@ describe("TestsFileSchema", () => {
       ]
     });
     assert.equal(result.success, true);
+  });
+});
+
+describe("nate.yaml id", () => {
+  const withId = (id: string) => `nate: 1\nid: ${id}\nbusiness: Harbour Bakery\ntimezone: Australia/Sydney\nmodel: { provider: mock, name: mock }\n`;
+
+  it("is optional, and accepts lower-case letters, digits and hyphens", () => {
+    assert.equal(parseYamlText(withId("harbour-bakery-a1b2c3"), "nate.yaml", NateFileSchema).id, "harbour-bakery-a1b2c3");
+    assert.equal(parseYamlText(nateYaml, "nate.yaml", NateFileSchema).id, undefined);
+  });
+
+  it("refuses any other id, and says what a valid one looks like", () => {
+    for (const id of ["Harbour", "a", "-harbour", "harbour_bakery", "harbour bakery", "x".repeat(42)]) {
+      assert.throws(
+        () => parseYamlText(withId(id), "nate.yaml", NateFileSchema),
+        (error: unknown) => error instanceof ProjectError && /id/.test(error.message) && /harbour-bakery-a1b2c3/.test(error.hint ?? error.message),
+        id,
+      );
+    }
   });
 });

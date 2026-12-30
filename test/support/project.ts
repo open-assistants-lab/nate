@@ -27,7 +27,7 @@ export const PEOPLE = `people:
 export async function harbourProject(baseUrl: string): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), "nate-harbour-"));
   const put = async (path: string, text: string) => { await mkdir(join(root, path, ".."), { recursive: true }); await writeFile(join(root, path), text); };
-  await put("nate.yaml", "nate: 1\nbusiness: Harbour Bakery\ntimezone: Australia/Sydney\nmodel: { provider: mock, name: mock }\n");
+  await put("nate.yaml", "nate: 1\nid: harbour-bakery-a1b2c3\nbusiness: Harbour Bakery\ntimezone: Australia/Sydney\nmodel: { provider: mock, name: mock }\n");
   await put(".env", `SHOP_TOKEN=${TOKEN}\n`);
   await put("people.yaml", PEOPLE);
   await put("systems/shop.openapi.json", await readFile(new URL("../../examples/harbour/shop.openapi.json", import.meta.url), "utf8"));

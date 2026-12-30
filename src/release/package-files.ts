@@ -82,6 +82,16 @@ Run \`nate rollback\` to return to the previous release, or \`nate rollback <num
 
 A rollback restores the assistants' definitions only. People's access is not rolled back, and changes already made in business systems stay made.
 
+## Receipts and unknown changes
+
+\`nate receipts --deployed\` lists what the running assistants tried. \`nate receipts --open --deployed\` lists only changes whose outcome is unknown.
+
+An unknown change stays blocked until someone checks the business system, then runs \`nate resolve <receipt> happened|did-not-happen --by <person> --deployed\`.
+
+## Website
+
+To connect a website of the business's own, read \`docs/guides/website.md\` in the Nate repository. It covers how the website's server signs people in, the proxy paths, and what a 401, 404 or 409 means.
+
 ## Back up the data
 
 The data is in named volumes, one for workflow state and one for each assistant's data. Named volumes are prefixed by the project name, \`${opts.project}\`:

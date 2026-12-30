@@ -14,6 +14,26 @@ async function freshDir(t: { after(fn: () => unknown): void }): Promise<string> 
   return join(root, "harbour");
 }
 
+describe("createProject id", () => {
+  it("gives the project an id from its business name and six random hex digits, different each time", async (t) => {
+    const first = await freshDir(t);
+    const second = await freshDir(t);
+    await createProject(first, { business: "Harbour Bakery", timezone: "Australia/Sydney" });
+    await createProject(second, { business: "Harbour Bakery", timezone: "Australia/Sydney" });
+    const a = (await loadProject(first)).nate.id ?? "";
+    const b = (await loadProject(second)).nate.id ?? "";
+    assert.match(a, /^harbour-bakery-[0-9a-f]{6}$/);
+    assert.match(b, /^harbour-bakery-[0-9a-f]{6}$/);
+    assert.notEqual(a, b);
+  });
+
+  it("still gets a valid id when the business name has no letters in it", async (t) => {
+    const dir = await freshDir(t);
+    await createProject(dir, { business: "!!", timezone: "Australia/Sydney" });
+    assert.match((await loadProject(dir)).nate.id ?? "", /^project-[0-9a-f]{6}$/);
+  });
+});
+
 describe("createProject", () => {
   it("writes a project that loads straight away", async (t) => {
     const dir = await freshDir(t);
