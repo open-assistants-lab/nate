@@ -9,7 +9,7 @@ import { after, before, describe, it } from "node:test";
 import { verifyWebToken } from "../../src/runtime/web-token.ts";
 import { startHarbourApi, TOKEN, type HarbourApi } from "../support/harbour-api.ts";
 
-const MAIN = fileURLToPath(new URL("../../src/cli/main.ts", import.meta.url));
+const MAIN = fileURLToPath(new URL("../../dist/cli/main.js", import.meta.url));
 const SPEC = fileURLToPath(new URL("../../examples/harbour/shop.openapi.json", import.meta.url));
 const SECRET = "e2e-web-secret-with-at-least-32-characters";
 

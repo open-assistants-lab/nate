@@ -23,7 +23,7 @@ function modelSource(model: NateFile["model"]): string {
 const model = mockModel(({ lastUserMessage, messages, toolResults }) => {
   const calls = messages.filter((m) => m.role === "user" && m.text.startsWith("call:")).length;
   const match = /^call:(\\S+)\\s+(.*)$/s.exec(lastUserMessage ?? "");
-  if (match && toolResults.length < calls) return { toolCalls: [{ name: match[1]!, input: JSON.parse(match[2]!) }] };
+  if (match && toolResults.length < calls) return { toolCalls: [{ name: match[1], input: JSON.parse(match[2]) }] };
   return JSON.stringify({ seen: toolResults.map((r) => r.output) });
 });`;
   }
