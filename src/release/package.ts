@@ -1,0 +1,189 @@
+import { execFile } from "node:child_process";
+import { mkdir, readFile, rm, stat, unlink } from "node:fs/promises";
+import { basename, join, relative, resolve, sep } from "node:path";
+import { promisify } from "node:util";
+import { ProjectError } from "../core/errors.ts";
+import { writeFileAtomic } from "../core/files.ts";
+import { loadProject, type Project } from "../core/project.ts";
+import { modelApiKeyEnv } from "../core/formats.ts";
+import { generateEveApp } from "../eve/generate.ts";
+import { parsePeople, type CompiledAssistant } from "../runtime/index.ts";
+import { composeText, type ComposeService, type EnvBinding } from "./compose.ts";
+import { dockerfileText, envExampleText, readmeText } from "./package-files.ts";
+import { currentRelease, releaseProjectDir, verifyRelease } from "./releases.ts";
+
+const execFileAsync = promisify(execFile);
+
+export const DEFAULT_PACKAGE_DIR = join(".nate", "deploy");
+const FIRST_PORT = 4100;
+const LOCK_TIMEOUT_MS = 180_000;
+
+export interface PackageService {
+  assistant: string;
+  port: number;
+  publicUrlEnv: string;
+}
+
+export interface BuiltPackage {
+  dir: string;
+  services: PackageService[];
+  /** Host variable names the server needs. Names only: values are never written. */
+  requiredEnv: string[];
+  /** Problems that do not stop the build, such as a missing package-lock.json. */
+  warnings: string[];
+}
+
+/**
+ * Generates the deployable package from the current release: one Eve app per assistant, a compose
+ * file, the access directory and the operator's README. `outDir` is replaced each time.
+ */
+export async function buildPackage(root: string, outDir?: string): Promise<BuiltPackage> {
+  const release = await currentRelease(root);
+  if (release === undefined) {
+    throw new ProjectError("There is no release to package yet.", {
+      hint: "Run nate release first, then nate deploy."
+    });
+  }
+  await verifyRelease(root, release);
+
+  const projectRoot = resolve(root);
+  const dir = resolve(projectRoot, outDir ?? DEFAULT_PACKAGE_DIR);
+  if (dir === projectRoot || projectRoot.startsWith(dir + sep)) {
+    throw new ProjectError(`${dir} contains the business project, so it cannot be the package folder.`, {
+      file: dir,
+      hint: "Use the default .nate/deploy, or another folder that is not the project or one of its parents."
+    });
+  }
+
+  // Checked before the old package is removed: a bad people.yaml must not leave a half-built package.
+  const people = await readPeopleFile(projectRoot);
+  // The release has no people.yaml: access is never part of a release.
+  const project = await loadProject(releaseProjectDir(projectRoot, release.number), { requirePeople: false });
+  const ids = Object.keys(project.assistants).sort();
+  if (ids.length === 0) {
+    throw new ProjectError("The current release has no assistants, so there is nothing to package.", {
+      hint: "Add an assistant under assistants/, then run nate release."
+    });
+  }
+
+  await rm(dir, { recursive: true, force: true });
+  await mkdir(dir, { recursive: true });
+  const warnings: string[] = [];
+  const telegramCount = ids.filter((id) => project.assistants[id]!.file.channels.telegram !== undefined).length;
+  const services = planServices(ids);
+  const composeServices: ComposeService[] = [];
+
+  for (const service of services) {
+    const appDir = join(dir, "apps", service.assistant);
+    const config = await generateEveApp(project, service.assistant, appDir);
+    const locked = await writePackageLock(appDir, service.assistant, warnings);
+    await writeFileAtomic(join(appDir, "Dockerfile"), dockerfileText(locked));
+    composeServices.push({
+      ...service,
+      env: assistantEnv(project, service.assistant, config, telegramCount > 1),
+    });
+  }
+
+  const requiredEnv = [...new Set(composeServices.flatMap((service) => service.env.map((binding) => binding.from)))].sort();
+  await writeFileAtomic(join(dir, "compose.yaml"), composeText({ project: composeProjectName(projectRoot), services: composeServices }));
+  await writeFileAtomic(join(dir, ".env.example"), envExampleText(requiredEnv));
+  await writeFileAtomic(join(dir, "access", "people.yaml"), people);
+  await writeFileAtomic(join(dir, "README.md"), readmeText({
+    business: project.nate.business,
+    project: composeProjectName(projectRoot),
+    services,
+    requiredEnv,
+    envFile: join(relative(dir, projectRoot), ".env"),
+  }));
+  return { dir, services, requiredEnv, warnings };
+}
+
+/** Each assistant gets the next port from 4100, in name order. Status and the package both use this plan. */
+export function planServices(assistants: string[]): PackageService[] {
+  return [...assistants].sort().map((assistant, index) => ({
+    assistant,
+    port: FIRST_PORT + index,
+    publicUrlEnv: `${envPrefix(assistant)}_PUBLIC_URL`,
+  }));
+}
+
+/**
+ * Copies the working people.yaml into the package, atomically. Refuses one that does not parse,
+ * and then the copy already there stays as it was.
+ */
+export async function syncAccess(root: string, outDir: string = resolve(root, DEFAULT_PACKAGE_DIR)): Promise<string> {
+  const text = await readPeopleFile(root);
+  const target = join(outDir, "access", "people.yaml");
+  await writeFileAtomic(target, text);
+  return target;
+}
+
+/** The text of the working people.yaml, once it is known to parse. */
+async function readPeopleFile(root: string): Promise<string> {
+  const source = join(root, "people.yaml");
+  let text: string;
+  try {
+    text = await readFile(source, "utf8");
+  } catch (error) {
+    if (!(typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT")) throw error;
+    throw new ProjectError(`${source} does not exist.`, {
+      file: source,
+      hint: "Create it with people: {}, then add the people who may use each assistant."
+    });
+  }
+  try {
+    parsePeople(text);
+  } catch (error) {
+    throw new ProjectError(`${source} is not valid: ${error instanceof Error ? error.message : String(error)}`, {
+      file: source,
+      hint: "Fix it, then run nate sync-access again. The packaged copy was not changed."
+    });
+  }
+  return text;
+}
+
+/** Every variable an assistant's app reads, and the host variable that supplies each one. */
+function assistantEnv(project: Project, assistant: string, config: CompiledAssistant, several: boolean): EnvBinding[] {
+  const bindings = new Map<string, EnvBinding>();
+  const add = (name: string, from: string = name) => bindings.set(name, { name, from });
+
+  add("NATE_WEB_SECRET");
+  if (project.nate.model.provider !== "mock") add(modelApiKeyEnv(project.nate.model));
+  for (const env of [...new Set(config.actions.flatMap((action) => (action.auth.type === "none" ? [] : [action.auth.env])))].sort()) {
+    add(env);
+  }
+  if (project.assistants[assistant]!.file.channels.telegram !== undefined) {
+    // Several bots each need their own token, so their variables carry the assistant's name.
+    const prefix = several ? `${envPrefix(assistant)}_` : "";
+    add("TELEGRAM_BOT_TOKEN", `${prefix}TELEGRAM_BOT_TOKEN`);
+    add("TELEGRAM_WEBHOOK_SECRET_TOKEN", `${prefix}TELEGRAM_WEBHOOK_SECRET_TOKEN`);
+  }
+  return [...bindings.values()];
+}
+
+/**
+ * Writes package-lock.json for one app, so its image can use npm ci. A failure leaves no lock and
+ * a warning: the image then uses npm install, which is less reproducible.
+ */
+async function writePackageLock(appDir: string, assistant: string, warnings: string[]): Promise<boolean> {
+  try {
+    await execFileAsync("npm", ["install", "--package-lock-only", "--ignore-scripts"], { cwd: appDir, timeout: LOCK_TIMEOUT_MS });
+    await stat(join(appDir, "package-lock.json"));
+    return true;
+  } catch {
+    await unlink(join(appDir, "package-lock.json")).catch(() => undefined);
+    warnings.push(`npm could not write package-lock.json for ${assistant}, so its image will run npm install instead of npm ci. Run "npm install --package-lock-only --ignore-scripts" in ${appDir} to see why.`);
+    return false;
+  }
+}
+
+/** The name prefix for an assistant's own variables: stock_checker becomes STOCK_CHECKER. */
+function envPrefix(assistant: string): string {
+  return assistant.toUpperCase();
+}
+
+/** A compose project name for this folder. Two projects must not share one, or `down` stops the other's containers. */
+function composeProjectName(root: string): string {
+  const slug = basename(root).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  return `nate-${slug || "project"}`;
+}
