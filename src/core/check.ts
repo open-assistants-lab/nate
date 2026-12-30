@@ -1,0 +1,285 @@
+import { stat } from "node:fs/promises";
+import { join, relative } from "node:path";
+import { decide } from "../runtime/decide.ts";
+import { loadPeople } from "../runtime/people.ts";
+import type { CompiledAction, Grant, JsonSchema, People, Person } from "../runtime/types.ts";
+import { systemDefinition } from "./access.ts";
+import { ProjectError } from "./errors.ts";
+import { modelApiKeyEnv } from "./formats.ts";
+import { compileAssistant, loadProject, type Project } from "./project.ts";
+
+export interface Finding {
+  level: "error" | "warning";
+  /** The file, and the key within it, that the finding is about. Relative to the project. */
+  where: string;
+  message: string;
+  hint?: string;
+}
+
+export interface CheckResult {
+  /** True when there are no errors. Warnings never make a project fail. */
+  ok: boolean;
+  findings: Finding[];
+}
+
+/** Checks a whole project without changing it. Problems become findings; nothing is thrown for a bad project. */
+export async function checkProject(root: string, env: Record<string, string | undefined>): Promise<CheckResult> {
+  const findings: Finding[] = [];
+  const people = await readPeopleFile(root, findings);
+
+  let project: Project | undefined;
+  try {
+    project = await loadProject(root);
+  } catch (error) {
+    findings.push(errorFinding(root, error, "nate.yaml"));
+  }
+
+  if (project !== undefined) {
+    const compiled = compileAssistants(root, project, findings);
+    checkSecrets(project, env, findings);
+    checkActions(project, people, findings);
+    if (people !== undefined) checkPeople(project, people, compiled, findings);
+  }
+  return { ok: !findings.some((finding) => finding.level === "error"), findings };
+}
+
+async function readPeopleFile(root: string, findings: Finding[]): Promise<People | undefined> {
+  const file = join(root, "people.yaml");
+  if (!(await exists(file))) {
+    findings.push({
+      level: "error",
+      where: "people.yaml",
+      message: "people.yaml does not exist.",
+      hint: "Create it with people: {}, then add people with nate person.",
+    });
+    return undefined;
+  }
+  try {
+    return await loadPeople(file);
+  } catch (error) {
+    findings.push({ level: "error", where: "people.yaml", message: messageOf(error), hint: "Fix the key named above, then check again." });
+    return undefined;
+  }
+}
+
+/** Compiles every assistant. Returns the first compiled copy of each action, by id. */
+function compileAssistants(root: string, project: Project, findings: Finding[]): Map<string, CompiledAction> {
+  const compiled = new Map<string, CompiledAction>();
+  for (const [id, assistant] of Object.entries(project.assistants)) {
+    const where = `assistants/${id}/assistant.yaml`;
+    if (assistant.file.actions.length === 0) {
+      findings.push({
+        level: "error",
+        where,
+        message: `assistant ${id} has no actions, so it cannot do anything.`,
+        hint: "List at least one system.action under actions, or add one with nate add.",
+      });
+    }
+    if (assistant.tests.length === 0) {
+      findings.push({
+        level: "warning",
+        where: `assistants/${id}/tests.yaml`,
+        message: `assistant ${id} has no tests.`,
+        hint: `Add cases to tests.yaml, then run nate test ${id}.`,
+      });
+    }
+    try {
+      for (const action of compileAssistant(project, id).actions) {
+        if (!compiled.has(action.id)) compiled.set(action.id, action);
+      }
+    } catch (error) {
+      findings.push(errorFinding(root, error, where));
+    }
+  }
+  return compiled;
+}
+
+function checkSecrets(project: Project, env: Record<string, string | undefined>, findings: Finding[]): void {
+  for (const [id, system] of Object.entries(project.systems)) {
+    const auth = system.file.auth;
+    if (auth.type !== "none") warnIfUnset(auth.env, `systems/${id}.yaml`, `the calls to ${id}`, env, findings);
+  }
+  if (project.nate.model.provider !== "mock") {
+    const name = modelApiKeyEnv(project.nate.model);
+    warnIfUnset(name, "nate.yaml", "the model", env, findings);
+  }
+}
+
+function warnIfUnset(name: string, where: string, needed: string, env: Record<string, string | undefined>, findings: Finding[]): void {
+  if (env[name] !== undefined && env[name] !== "") return;
+  findings.push({
+    level: "warning",
+    where,
+    message: `${name} is not set, so ${needed} will fail.`,
+    hint: `Add ${name} to .env, or set it in the environment. Its value is never shown.`,
+  });
+}
+
+/** Actions defined in systems/ that nobody may use, and reads that would show more than they need to. */
+function checkActions(project: Project, people: People | undefined, findings: Finding[]): void {
+  const granted = new Set<string>();
+  for (const person of Object.values(people ?? {})) {
+    for (const grant of person.grants) granted.add(grant.action);
+  }
+  for (const [systemId, system] of Object.entries(project.systems)) {
+    for (const [name, definition] of Object.entries(system.file.actions)) {
+      const id = `${systemId}.${name}`;
+      const where = `systems/${systemId}.yaml: actions.${name}`;
+      if (people !== undefined && !granted.has(id)) {
+        findings.push({
+          level: "warning",
+          where,
+          message: `nobody may use ${id}, because no grant in people.yaml names it.`,
+          hint: `Grant it: nate allow <person> ${id} --scope <scope>. Or remove the action.`,
+        });
+      }
+      if (definition.effect === "read" && definition.response?.fields === undefined) {
+        findings.push({
+          level: "warning",
+          where,
+          message: `${id} is a read with no fields, so every field of each record reaches the model.`,
+          hint: "Add response.fields with the fields the assistant needs.",
+        });
+      }
+      if (definition.effect === "read" && definition.scopeParam !== undefined && definition.response?.scopeField === undefined) {
+        findings.push({
+          level: "warning",
+          where,
+          message: `${id} is a scoped read with no scopeField, so it relies on the business system to filter rows by ${definition.scopeParam}.`,
+          hint: `Set response.scopeField to the row field that holds ${definition.scopeParam}, so Nate filters the rows itself.`,
+        });
+      }
+    }
+  }
+}
+
+function checkPeople(project: Project, people: People, compiled: Map<string, CompiledAction>, findings: Finding[]): void {
+  for (const [personId, person] of Object.entries(people)) {
+    if (person.grants.length === 0) {
+      findings.push({
+        level: "warning",
+        where: `people.yaml: people.${personId}`,
+        message: `${personId} has no grants, so they cannot use any assistant.`,
+        hint: `Grant access: nate allow ${personId} <action> --scope <scope>.`,
+      });
+    }
+    person.grants.forEach((grant, index) => {
+      checkGrant(project, person, grant, `people.yaml: people.${personId}.grants[${index}]`, compiled, findings);
+    });
+  }
+}
+
+function checkGrant(
+  project: Project,
+  person: Person,
+  grant: Grant,
+  where: string,
+  compiled: Map<string, CompiledAction>,
+  findings: Finding[],
+): void {
+  const definition = systemDefinition(project, grant.action);
+  if (definition === undefined) {
+    findings.push({
+      level: "error",
+      where,
+      message: `${person.id} is granted ${grant.action}, which is not an action in any system.`,
+      hint: "Check the spelling as system.action, or remove the grant.",
+    });
+    return;
+  }
+  if (grant.mode === "direct") {
+    findings.push({
+      level: "warning",
+      where,
+      message: `${person.id} may change ${grant.action} without confirmation (mode: direct).`,
+      hint: "Remove mode: direct to make each change ask for confirmation.",
+    });
+  }
+  const action = compiled.get(grant.action);
+  if (action === undefined) {
+    findings.push({
+      level: "warning",
+      where,
+      message: `${grant.action} is granted to ${person.id}, but no assistant lists it, so the grant cannot be used.`,
+      hint: "Add the action to an assistant's actions, or remove the grant.",
+    });
+    return;
+  }
+
+  // The same rule the guard applies at run time: ask decide() about this grant alone, with a sample input.
+  const scope = Array.isArray(grant.scopes) ? grant.scopes[0] : undefined;
+  const decision = decide({ ...person, grants: [grant] }, action, sampleInput(action, scope));
+  if (decision.decision !== "deny") return;
+  if (decision.reason.startsWith("Input for ")) {
+    findings.push({
+      level: "warning",
+      where,
+      message: `${grant.action} could not be checked with a sample input: ${decision.reason}`,
+      hint: "Check the action's inputs in its system file.",
+    });
+    return;
+  }
+  findings.push({
+    level: "error",
+    where,
+    message: decision.reason,
+    hint: "Fix the grant in people.yaml, or the action's scopeParam or response.scopeField in its system file.",
+  });
+}
+
+/** Required inputs filled with plausible values, and the scope input set to `scope` when given. */
+function sampleInput(action: CompiledAction, scope: string | undefined): Record<string, unknown> {
+  const input: Record<string, unknown> = {};
+  for (const param of action.params) {
+    const isScope = param.name === action.scopeParam && scope !== undefined;
+    if (param.required || isScope) input[param.name] = sampleValue(param.schema, isScope ? scope : undefined);
+  }
+  return input;
+}
+
+function sampleValue(schema: JsonSchema, scope: string | undefined): unknown {
+  const types = typeList(schema.type);
+  const value = scalarSample(schema, types, scope);
+  const onlyList = types.length > 0 && types.every((type) => type === "array");
+  return onlyList ? [value] : value;
+}
+
+function scalarSample(schema: JsonSchema, types: string[], scope: string | undefined): unknown {
+  const numeric = types.includes("number") || types.includes("integer");
+  const textual = types.length === 0 || types.includes("string");
+  if (scope !== undefined) return numeric && !textual && /^-?\d+(\.\d+)?$/.test(scope) ? Number(scope) : scope;
+  if (Array.isArray(schema.enum) && schema.enum.length > 0) return schema.enum[0];
+  if (numeric && !textual) return 1;
+  if (types.includes("boolean") && !textual && !numeric) return true;
+  if (types.includes("object") && !textual) return {};
+  return "sample";
+}
+
+function typeList(type: unknown): string[] {
+  if (typeof type === "string") return [type];
+  return Array.isArray(type) ? type.filter((item): item is string => typeof item === "string") : [];
+}
+
+function errorFinding(root: string, error: unknown, fallback: string): Finding {
+  const file = error instanceof ProjectError ? error.file : undefined;
+  const hint = error instanceof ProjectError ? error.hint : undefined;
+  return {
+    level: "error",
+    where: file === undefined ? fallback : relative(root, file) || fallback,
+    message: messageOf(error),
+    ...(hint === undefined ? {} : { hint }),
+  };
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+async function exists(file: string): Promise<boolean> {
+  try {
+    await stat(file);
+    return true;
+  } catch {
+    return false;
+  }
+}
