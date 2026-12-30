@@ -1,0 +1,201 @@
+import type { CompiledAction } from "./types.ts";
+
+export type CallOutcome =
+  | { kind: "response"; status: number; body: unknown; invalidJson?: true }
+  /** Never reached the business system. Safe to report as failed. */
+  | { kind: "not_sent"; reason: string }
+  /** Sent, or may have been. The caller must not assume either. */
+  | { kind: "uncertain"; reason: string };
+
+export interface CallOptions {
+  timeoutMs?: number;
+  idempotencyKey?: string;
+}
+
+const DEFAULT_TIMEOUT_MS = 20_000;
+const MAX_RESPONSE_BYTES = 1024 * 1024;
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "host.docker.internal"]);
+const NOT_REACHED_CODES = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN"]);
+
+/** Makes one HTTP call for an action. Never follows redirects; never includes a secret in any result. */
+export async function callAction(
+  action: CompiledAction,
+  input: unknown,
+  env: Record<string, string | undefined>,
+  opts: CallOptions = {},
+): Promise<CallOutcome> {
+  const prepared = prepareRequest(action, input, env, opts);
+  if ("reason" in prepared) return { kind: "not_sent", reason: prepared.reason };
+  const { url, method, headers, body } = prepared;
+
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method,
+      headers,
+      body,
+      redirect: "manual",
+      signal: AbortSignal.timeout(opts.timeoutMs ?? DEFAULT_TIMEOUT_MS),
+    });
+  } catch (error) {
+    if (isNotReached(error)) {
+      return { kind: "not_sent", reason: `${action.id} could not reach ${action.system}: the host refused the connection or was not found.` };
+    }
+    return { kind: "uncertain", reason: `${action.id} was sent, or may have been, but no reply arrived (timeout or dropped connection). The change may or may not have happened.` };
+  }
+
+  const status = response.status;
+  if (status >= 300 && status < 400) {
+    await response.body?.cancel().catch(() => undefined);
+    return { kind: "response", status, body: null };
+  }
+
+  let text: string;
+  try {
+    text = await readBounded(response);
+  } catch (error) {
+    const reason = error instanceof ResponseTooLarge
+      ? `The reply to ${action.id} was larger than 1 MB. The change may or may not have happened.`
+      : `The reply to ${action.id} did not finish. The change may or may not have happened.`;
+    return { kind: "uncertain", reason };
+  }
+  if (text.trim() === "") return { kind: "response", status, body: null };
+  try {
+    return { kind: "response", status, body: JSON.parse(text) as unknown };
+  } catch {
+    return { kind: "response", status, body: null, invalidJson: true };
+  }
+}
+
+type Prepared =
+  | { url: URL; method: string; headers: Record<string, string>; body: string | undefined }
+  | { reason: string };
+
+function prepareRequest(
+  action: CompiledAction,
+  input: unknown,
+  env: Record<string, string | undefined>,
+  opts: CallOptions,
+): Prepared {
+  if (typeof input !== "object" || input === null || Array.isArray(input)) {
+    return { reason: `Input for ${action.id} must be an object. Nothing was sent.` };
+  }
+  const values = input as Record<string, unknown>;
+  const base = baseUrlFor(action, env);
+  if ("reason" in base) return base;
+  const url = base.url;
+
+  let missing: string | undefined;
+  const expandedPath = action.path.replace(/\{([^}]+)\}/g, (_match, name: string) => {
+    const value = values[name];
+    if (value === undefined || value === null) {
+      missing ??= name;
+      return "";
+    }
+    return encodeURIComponent(String(value));
+  });
+  if (missing !== undefined) return { reason: `${action.id} needs a value for ${missing}. Nothing was sent.` };
+  url.pathname = url.pathname.replace(/\/$/, "") + expandedPath;
+
+  const query = queryPairs(action, values);
+  if (query.length > 0) {
+    const existing = url.search.replace(/^\?/, "");
+    url.search = [existing, ...query].filter((part) => part !== "").join("&");
+  }
+
+  const headers: Record<string, string> = { accept: "application/json" };
+  for (const param of action.params) {
+    if (param.in !== "header" || values[param.name] === undefined) continue;
+    const value = String(values[param.name]);
+    if (/[\r\n]/.test(value)) return { reason: `${param.name} for ${action.id} contains a line break. Nothing was sent.` };
+    headers[param.name] = value;
+  }
+
+  const auth = action.auth;
+  if (auth.type !== "none") {
+    const secret = env[auth.env];
+    if (secret === undefined || secret === "") {
+      return { reason: `${auth.env} is not set, so ${action.id} was not sent. Add it to .env, then try again.` };
+    }
+    if (auth.type === "bearer") headers.authorization = `Bearer ${secret}`;
+    else headers[auth.header] = secret;
+  }
+
+  const bodyParams = action.params.filter((param) => param.in === "body");
+  let body: string | undefined;
+  if (bodyParams.length > 0) {
+    if (action.method === "GET") {
+      return { reason: `${action.id} is a GET action with body inputs, which is a definition error. Nothing was sent.` };
+    }
+    const payload: Record<string, unknown> = {};
+    for (const param of bodyParams) {
+      if (values[param.name] !== undefined) payload[param.name] = values[param.name];
+    }
+    body = JSON.stringify(payload);
+    headers["content-type"] = "application/json";
+  }
+  if (opts.idempotencyKey !== undefined) headers["idempotency-key"] = opts.idempotencyKey;
+
+  return { url, method: action.method, headers, body };
+}
+
+function baseUrlFor(
+  action: CompiledAction,
+  env: Record<string, string | undefined>,
+): { url: URL } | { reason: string } {
+  const override = env[`NATE_${action.system.toUpperCase()}_BASE_URL`];
+  const raw = override !== undefined && override !== "" ? override : action.baseUrl;
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return { reason: `The base URL for ${action.system} is not a valid URL. Check its system definition or NATE_${action.system.toUpperCase()}_BASE_URL. Nothing was sent.` };
+  }
+  const local = url.protocol === "http:" && LOCAL_HOSTS.has(url.hostname);
+  if (url.protocol !== "https:" && !local) {
+    return { reason: `The base URL for ${action.system} must use https. Plain http is allowed only for localhost, 127.0.0.1, [::1] and host.docker.internal. Nothing was sent.` };
+  }
+  return { url };
+}
+
+function queryPairs(action: CompiledAction, values: Record<string, unknown>): string[] {
+  const pairs: string[] = [];
+  for (const param of action.params) {
+    const value = values[param.name];
+    if (param.in !== "query" || value === undefined || value === null) continue;
+    for (const item of Array.isArray(value) ? value : [value]) {
+      pairs.push(`${encodeURIComponent(param.name)}=${encodeURIComponent(String(item))}`);
+    }
+  }
+  return pairs;
+}
+
+class ResponseTooLarge extends Error {}
+
+async function readBounded(response: Response): Promise<string> {
+  const reader = response.body?.getReader();
+  if (reader === undefined) return "";
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > MAX_RESPONSE_BYTES) {
+      await reader.cancel().catch(() => undefined);
+      throw new ResponseTooLarge();
+    }
+    chunks.push(value);
+  }
+  return new TextDecoder().decode(Buffer.concat(chunks));
+}
+
+/** Connection refused and DNS failure happen before any bytes leave, so the change cannot have been made. */
+function isNotReached(error: unknown): boolean {
+  const cause = (error as { cause?: unknown } | null)?.cause;
+  const causes = cause instanceof AggregateError ? cause.errors : [cause];
+  return causes.some((item) => {
+    const code = (item as { code?: unknown } | null)?.code;
+    return typeof code === "string" && NOT_REACHED_CODES.has(code);
+  });
+}

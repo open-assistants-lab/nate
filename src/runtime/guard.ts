@@ -1,0 +1,250 @@
+import { createHash } from "node:crypto";
+import { decide, requestedScopes } from "./decide.ts";
+import { callAction, type CallOutcome } from "./http.ts";
+import { filterResponse } from "./filter.ts";
+import { inputHash, openUnknowns, type ReceiptLog } from "./receipts.ts";
+import type { ActionResult, CompiledAction, CompiledAssistant, Decision, People, Receipt } from "./types.ts";
+
+const ACCESS_UNREADABLE = "Access rules could not be read.";
+const WITHHELD = "The change was accepted. Its details were withheld.";
+const ALREADY_MADE = "This change was already made.";
+
+type Allowed = Extract<Decision, { decision: "allow" | "confirm" }>;
+
+export interface GuardOptions {
+  config: CompiledAssistant;
+  /** Called on every decision, so an edit to people.yaml takes effect without a restart. */
+  loadPeople: () => Promise<People>;
+  receipts: ReceiptLog;
+  env: Record<string, string | undefined>;
+  now?: () => Date;
+  timeoutMs?: number;
+}
+
+export interface RunRequest {
+  personId: string | undefined;
+  actionId: string;
+  input: unknown;
+  /** Conversation identifier. Together with call and action it identifies one call. */
+  session: string;
+  /** One model tool call. A replay with the same call id is never sent twice. */
+  call: string;
+  confirmed: boolean;
+}
+
+export interface Guard {
+  /** Decides without sending anything or writing a receipt. */
+  decide(personId: string | undefined, actionId: string, input: unknown): Promise<Decision>;
+  /** Decides again from scratch, then calls the business system and records every step. */
+  run(request: RunRequest): Promise<ActionResult>;
+  /** Closes an open unknown change as happened or did not happen. */
+  resolve(receiptId: string, outcome: "happened" | "did_not_happen", by: string): Promise<void>;
+}
+
+export function createGuard(opts: GuardOptions): Guard {
+  const { config, receipts, env } = opts;
+  const now = opts.now ?? (() => new Date());
+  // Writes run one at a time, so each one's open-unknown check sees the result of the one before it.
+  let writeQueue: Promise<unknown> = Promise.resolve();
+
+  function exclusive<T>(task: () => Promise<T>): Promise<T> {
+    const run = writeQueue.then(task);
+    writeQueue = run.catch(() => undefined);
+    return run;
+  }
+
+  function actionNamed(actionId: string): CompiledAction | undefined {
+    return config.actions.find((candidate) => candidate.id === actionId);
+  }
+
+  async function evaluate(personId: string | undefined, actionId: string, input: unknown): Promise<Decision> {
+    let people: People;
+    try {
+      people = await opts.loadPeople();
+    } catch {
+      return { decision: "deny", reason: ACCESS_UNREADABLE };
+    }
+    const person = personId !== undefined && Object.hasOwn(people, personId) ? people[personId] : undefined;
+    return decide(person, actionNamed(actionId), input);
+  }
+
+  function receiptFor(request: RunRequest, action: CompiledAction | undefined, phase: Receipt["phase"], fields: Partial<Receipt>): Receipt {
+    return {
+      id: receiptId(request.session, request.call, request.actionId),
+      at: now().toISOString(),
+      phase,
+      person: request.personId ?? "",
+      assistant: config.assistant,
+      revision: config.revision,
+      action: request.actionId,
+      effect: action?.effect ?? "read",
+      session: request.session,
+      call: request.call,
+      scopes: action === undefined ? [] : requestedScopes(action, request.input),
+      inputHash: inputHash(request.actionId, request.input),
+      confirmed: request.confirmed,
+      ...fields,
+    };
+  }
+
+  async function denyWith(request: RunRequest, action: CompiledAction | undefined, reason: string): Promise<ActionResult> {
+    try {
+      await receipts.append(receiptFor(request, action, "denied", { reason }));
+    } catch {
+      return { status: "failed", reason: "The denial could not be recorded, so nothing was sent. Check the receipts file." };
+    }
+    return { status: "denied", reason };
+  }
+
+  return {
+    async decide(personId, actionId, input) {
+      const decision = await evaluate(personId, actionId, input);
+      const action = actionNamed(actionId);
+      if (decision.decision === "deny" || action === undefined || action.effect === "read") return decision;
+      let all: Receipt[];
+      try {
+        all = await receipts.all();
+      } catch {
+        return { decision: "deny", reason: "Receipts could not be read, so an earlier unresolved change cannot be ruled out." };
+      }
+      const open = openUnknowns(all).find((receipt) => receipt.inputHash === inputHash(actionId, input));
+      return open === undefined ? decision : { decision: "deny", reason: unresolvedReason(open.id) };
+    },
+
+    async run(request) {
+      const action = actionNamed(request.actionId);
+      if (action?.effect === "write") return exclusive(() => runWrite(request, action));
+      return runRead(request, action);
+    },
+
+    async resolve(id, outcome, by) {
+      await exclusive(async () => {
+        const open = openUnknowns(await receipts.all()).find((receipt) => receipt.id === id);
+        if (open === undefined) throw new Error(`Receipt ${id} is not an open unknown change, so there is nothing to resolve.`);
+        await receipts.append({
+          ...open,
+          at: now().toISOString(),
+          phase: "resolved",
+          outcome,
+          reason: `Resolved as ${outcome} by ${by}.`,
+        });
+      });
+    },
+  };
+
+  async function runRead(request: RunRequest, action: CompiledAction | undefined): Promise<ActionResult> {
+    const decision = await evaluate(request.personId, request.actionId, request.input);
+    if (action === undefined || decision.decision === "deny") {
+      return denyWith(request, action, decision.decision === "deny" ? decision.reason : "Unknown action.");
+    }
+    const outcome = await callAction(action, request.input, env, { timeoutMs: opts.timeoutMs });
+    const settled = settle(action, outcome, decision, false, receiptId(request.session, request.call, request.actionId));
+    try {
+      await receipts.append(receiptFor(request, action, "settled", settledFields(decision, settled)));
+    } catch {
+      return { status: "failed", reason: "The result could not be recorded, so it is withheld. Check the receipts file." };
+    }
+    return settled.result;
+  }
+
+  async function runWrite(request: RunRequest, action: CompiledAction): Promise<ActionResult> {
+    const decision = await evaluate(request.personId, request.actionId, request.input);
+    if (decision.decision === "deny") return denyWith(request, action, decision.reason);
+    if (decision.decision === "confirm" && !request.confirmed) {
+      return denyWith(request, action, `${action.id} changes data and needs the person who asked to confirm it first. Ask again with confirmed set.`);
+    }
+    const id = receiptId(request.session, request.call, request.actionId);
+
+    let all: Receipt[];
+    try {
+      all = await receipts.all();
+    } catch {
+      return { status: "failed", reason: "The receipts file could not be read, so nothing was sent. Check it before trying again." };
+    }
+    const earlier = all.filter((receipt) => receipt.id === id);
+    if (earlier.some((receipt) => receipt.phase === "attempted")) return storedResult(earlier, id);
+    const open = openUnknowns(all).find((receipt) => receipt.inputHash === inputHash(request.actionId, request.input));
+    if (open !== undefined) return denyWith(request, action, unresolvedReason(open.id));
+
+    // The attempt is recorded before the call, so a crash after this point never means "send again".
+    try {
+      await receipts.append(receiptFor(request, action, "attempted", { scopes: decision.scopes }));
+    } catch {
+      return { status: "failed", reason: "The attempt could not be recorded, so nothing was sent. Check the receipts file." };
+    }
+
+    const outcome = await callAction(action, request.input, env, { timeoutMs: opts.timeoutMs, idempotencyKey: id });
+    const settled = settle(action, outcome, decision, true, id);
+    try {
+      await receipts.append(receiptFor(request, action, "settled", settledFields(decision, settled)));
+    } catch {
+      return unknownResult("The result of this change could not be recorded, so it is treated as unknown. A person must check the business system.", id).result;
+    }
+    return settled.result;
+  }
+}
+
+interface Settled {
+  outcome: "ok" | "failed" | "unknown";
+  result: ActionResult;
+  httpStatus?: number;
+  reason?: string;
+}
+
+function settledFields(decision: Allowed, settled: Settled): Partial<Receipt> {
+  return { scopes: decision.scopes, outcome: settled.outcome, httpStatus: settled.httpStatus, reason: settled.reason };
+}
+
+/** Maps what the business system said to a result and a receipt outcome. Upstream bodies are never returned. */
+function settle(action: CompiledAction, outcome: CallOutcome, decision: Allowed, isWrite: boolean, id: string): Settled {
+  if (outcome.kind === "not_sent") return failed(outcome.reason);
+  if (outcome.kind === "uncertain") return isWrite ? unknownResult(outcome.reason, id) : failed(outcome.reason);
+
+  const { status, body } = outcome;
+  const succeeded = status >= 200 && status < 300;
+  const notJson = outcome.invalidJson === true;
+  if (isWrite && (status === 408 || status >= 500 || (succeeded && notJson))) {
+    const detail = succeeded ? "a reply that is not JSON" : `HTTP ${status}`;
+    return unknownResult(`${action.id} returned ${detail}. The change may or may not have happened.`, id);
+  }
+  if (!succeeded) return failed(`${action.id} returned HTTP ${status}.`, status);
+  if (notJson) return failed(`${action.id} returned a reply that is not JSON.`, status);
+
+  const filtered = filterResponse(action, body, decision.scopes, decision.fields);
+  if (!filtered.ok) {
+    if (isWrite) return { outcome: "ok", result: { status: "ok", data: { note: WITHHELD } } };
+    return failed(filtered.reason);
+  }
+  return { outcome: "ok", result: { status: "ok", data: filtered.data } };
+}
+
+function failed(reason: string, httpStatus?: number): Settled {
+  const status = httpStatus === undefined ? {} : { httpStatus };
+  return { outcome: "failed", result: { status: "failed", reason, ...status }, reason, ...status };
+}
+
+function unknownResult(reason: string, id: string): Settled {
+  return { outcome: "unknown", result: { status: "unknown", reason, receipt: id }, reason };
+}
+
+/** The result of a call whose attempt is already recorded. It is never sent again. */
+function storedResult(earlier: Receipt[], id: string): ActionResult {
+  const last = earlier.filter((receipt) => receipt.phase !== "denied").at(-1);
+  if (last?.phase === "settled" && last.outcome === "ok") return { status: "ok", data: { note: ALREADY_MADE } };
+  if (last?.phase === "settled" && last.outcome === "failed") {
+    return { status: "failed", reason: last.reason ?? "This change failed earlier.", ...(last.httpStatus === undefined ? {} : { httpStatus: last.httpStatus }) };
+  }
+  if (last?.phase === "resolved" && last.outcome === "happened") return { status: "ok", data: { note: ALREADY_MADE } };
+  if (last?.phase === "resolved" && last.outcome === "did_not_happen") {
+    return { status: "failed", reason: "A person confirmed this change did not happen. It was not sent again." };
+  }
+  return { status: "unknown", reason: "This change was attempted before and its result is unknown. A person must check the business system.", receipt: id };
+}
+
+function unresolvedReason(receiptId: string): string {
+  return `The same change is unresolved (receipt ${receiptId}). A person must check the business system, then resolve that receipt before it can be asked again.`;
+}
+
+function receiptId(session: string, call: string, actionId: string): string {
+  return createHash("sha256").update(`${session}\0${call}\0${actionId}`).digest("hex").slice(0, 16);
+}
