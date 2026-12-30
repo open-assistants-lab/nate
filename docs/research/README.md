@@ -1,0 +1,36 @@
+# Nate research index
+
+**30 December 2026 UTC · 16 discovery studies.** Each dated note records its method, evidence, limitations, conclusions and open questions. Vendor documentation is evidence of documented behaviour, not evidence of successful operation here. Older notes preserve candidates that later drafts narrow. Numbers in individual study titles refer to their series, not release order.
+
+Return to the [peer review brief](../../PEER_REVIEW.md) or [validation plan](../product/validation-plan.md).
+
+## Product and runtime
+
+| Study | Question for review |
+|---|---|
+| [Competitive landscape](2026-12-30-competitive-landscape.md) | Why not a small Eve project, existing platform or specialist reporting tool? |
+| [Building agents](2026-12-30-building-agents.md) | How could an engineer or owner drive Nate from an agent they already use? |
+| [Eve runtime](2026-12-30-eve-runtime.md) | What should Nate reuse, and what must it verify independently? |
+| [Shared agents and teams](2026-12-30-identity-and-teams.md) | Who asks, acts, approves and receives the result? |
+
+## Identity and business access
+
+| Study | Question for review |
+|---|---|
+| [Sign-in options](2026-12-30-sign-in-options.md) | When are a local account, identity provider or federation service appropriate? |
+| [Authorisation options](2026-12-30-authorisation-options.md) | What does each engine require and what can remain in the business app? |
+| [Delegation and service identities](2026-12-30-delegated-authority.md) | Which authority survives a wait or scheduled execution? |
+| [Channel identity](2026-12-30-channel-identity.md) | How does a verified sender differ from an authorised audience? |
+| [Enterprise lifecycle](2026-12-30-enterprise-lifecycle.md) | What must stop after offboarding? |
+| [Business-system access](2026-12-30-business-access.md) | How do native permissions, one technical account and standard SaaS differ? |
+
+## Business modelling, engineering and operations
+
+| Study | Question for review |
+|---|---|
+| [Palantir Ontology and AIP](2026-12-30-palantir-ontology-and-agents.md) | Which parts of business modelling help without recreating an enterprise platform? |
+| [Business roles and controls](2026-12-30-business-controls.md) | Which ERP controls should an agent preserve? |
+| [Policy scenarios](2026-12-30-policy-scenarios.md) | What happens when roles conflict, data is missing or access is revoked? |
+| [Lightweight ontology](2026-12-30-lightweight-ontology.md) | When does a source ID need an explicit historical mapping? |
+| [Agent engineering and integrations](2026-12-30-agent-integration-methods.md) | Which outcome can an engineer safely offer when an API is unavailable? |
+| [Deployment and recovery](2026-12-30-deployment-and-legacy-operations.md) | What can a single host support, and what happens after an uncertain write? |
