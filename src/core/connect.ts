@@ -180,6 +180,8 @@ function buildAction(
       operation: operation.key,
       effect,
       ...(operation.summary === "" ? {} : { description: operation.summary }),
+      // Written out so an engineer can see what may be sent, and delete what must not be.
+      ...(operation.params.length === 0 ? {} : { inputs: operation.params.map((param) => param.name) }),
       ...(scoped ? { scopeParam } : {}),
       ...(response === undefined ? {} : { response })
     }

@@ -149,6 +149,8 @@ export function compileAssistant(project: Project, id: string): CompiledAssistan
     actions.push(compiled);
   }
 
+  checkWriteOwners(project, id, actions);
+
   const revision = createHash("sha256")
     .update(canonicalJson({
       business: project.nate.business,
@@ -171,6 +173,39 @@ export function compileAssistant(project: Project, id: string): CompiledAssistan
     revision,
     actions
   };
+}
+
+/**
+ * Each assistant keeps its own record of uncertain changes. If two could make the same change, one could
+ * repeat what the other is unsure about. So a change belongs to one assistant, under one name.
+ */
+function checkWriteOwners(project: Project, id: string, actions: CompiledAction[]): void {
+  const change = (action: CompiledAction) => `${action.method} ${action.baseUrl.replace(/\/+$/, "")}${action.path}`;
+  const mine = new Map<string, string>();
+  for (const action of actions) {
+    if (action.effect !== "write") continue;
+    const twin = mine.get(change(action));
+    if (twin !== undefined) throw ownerError(`${twin} and ${action.id} make the same change.`, project, id);
+    mine.set(change(action), action.id);
+  }
+  for (const [other, assistant] of Object.entries(project.assistants)) {
+    if (other === id) continue;
+    for (const ref of assistant.file.actions) {
+      const [systemId = "", name = ""] = ref.split(".");
+      const system = project.systems[systemId];
+      const definition = system?.file.actions[name];
+      if (system === undefined || definition?.effect !== "write") continue;
+      const own = mine.get(change(compileAction(project, systemId, system, name, definition)));
+      if (own !== undefined) throw ownerError(`${own} can be made by ${id} and by ${other} (as ${ref}).`, project, id);
+    }
+  }
+}
+
+function ownerError(what: string, project: Project, id: string): ProjectError {
+  return new ProjectError(`${what} A change must belong to one assistant, so an uncertain one is never repeated.`, {
+    file: join(project.root, "assistants", id, "assistant.yaml"),
+    hint: "Keep the action in one assistant and remove it from the other. Reads can be shared.",
+  });
 }
 
 function compileAction(

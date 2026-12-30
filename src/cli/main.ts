@@ -36,7 +36,8 @@ export async function run(argv: readonly string[], io: CliIo = processIo()): Pro
     cwd: io.cwd,
     json: parsed.values.json === true,
     env: io.env,
-    progress: (line) => io.stderr.write(`${line}\n`),
+    // Many callers read stdout and stderr together, so with --json nothing but the object is printed.
+    progress: (line) => { if (!json) io.stderr.write(`${line}\n`); },
   };
   try {
     const args = new Args(name, parsed.values, bindPositionals(name, command, parsed.positionals));

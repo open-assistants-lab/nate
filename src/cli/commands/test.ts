@@ -40,7 +40,8 @@ export const testCommand: Command = {
 
     const passed = results.reduce((sum, item) => sum + item.passed, 0);
     const failed = results.reduce((sum, item) => sum + item.failed, 0);
-    const data = { passed, failed, assistants: results };
+    const untested = results.filter((item) => item.cases.length === 0).map((item) => item.assistant);
+    const data = { passed, failed, untested, assistants: results };
     if (passed + failed === 0) {
       return {
         data,
@@ -58,7 +59,7 @@ export const testCommand: Command = {
         ...(test.ok || test.reply === "" ? [] : [`        reply: ${test.reply.replace(/\n/g, "\n               ")}`]),
       ]),
     ]);
-    lines.push(`${passed} passed, ${failed} failed.`);
+    lines.push(`${passed} passed, ${failed} failed.${untested.length === 0 ? "" : ` Not tested, no cases: ${untested.join(", ")}.`}`);
     return {
       lines,
       data,

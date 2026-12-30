@@ -4,6 +4,7 @@ import { isMap, isSeq, parseDocument, type Document } from "yaml";
 import { accessFingerprint, parsePeople } from "../runtime/people.ts";
 import type { Effect, Grant, People, Person } from "../runtime/types.ts";
 import { ProjectError } from "./errors.ts";
+import { withFileLock } from "./lock.ts";
 import { writeFileAtomic } from "./files.ts";
 import { ID_PATTERN, parseYamlFile, SystemFileSchema, type SystemAction } from "./formats.ts";
 import type { Project } from "./project.ts";
@@ -158,6 +159,7 @@ async function changePeople(
   change: (doc: Document, before: People) => boolean,
 ): Promise<{ before: People; after: People }> {
   const file = peopleFile(root);
+  return withFileLock(join(root, ".nate", "people.lock"), async () => {
   const text = await readPeople(file);
   const before = validPeople(text, file, "Fix the key named above, then try again.");
   const doc = parseDocument(text);
@@ -167,6 +169,7 @@ async function changePeople(
   const after = validPeople(next, file, "Fix the key named above. Nothing was changed.");
   await writeFileAtomic(file, next);
   return { before, after };
+  });
 }
 
 async function readPeople(file: string): Promise<string> {

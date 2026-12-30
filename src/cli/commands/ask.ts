@@ -1,3 +1,4 @@
+import { openUnknowns } from "../../runtime/index.ts";
 import { Conversation } from "../../server/local.ts";
 import type { Command } from "../command.ts";
 import { describeActivity, exchange, sessionReceipts, summarize, withAssistant } from "../assistant-run.ts";
@@ -23,11 +24,13 @@ export const askCommand: Command = {
     const outcome = await withAssistant(root, assistant, ctx, async (app) => {
       const talk = new Conversation(app, person);
       const result = await exchange(talk, message, async () => confirm);
-      const activity = summarize(await sessionReceipts(app, talk.sessionId));
-      return { ...result, activity };
+      const receipts = await sessionReceipts(app, talk.sessionId);
+      const activity = summarize(receipts);
+      const unknown = openUnknowns(receipts).map((receipt) => receipt.id);
+      return { ...result, activity, unknown };
     });
 
-    const { reply, confirmations, activity } = outcome;
+    const { reply, confirmations, activity, unknown } = outcome;
     const confirmationLines = confirmations.flatMap((item) => [
       "Confirmation asked for this change:",
       item.prompt,
@@ -38,7 +41,12 @@ export const askCommand: Command = {
           message: `The assistant could not answer: ${reply.error ?? "no reason was given"}.`,
           hint: "Try the question again. If it keeps failing, run nate check and nate test.",
         }
-      : undefined;
+      : unknown.length > 0
+        ? {
+            message: `A change was sent, but nobody knows yet whether it happened (receipt ${unknown.join(", ")}).`,
+            hint: `Ask a person to look in the business system, then run nate resolve ${unknown[0]} happened|did-not-happen --by <person>. It will not be sent again before that.`,
+          }
+        : undefined;
     return {
       lines: [`Reply:`, reply.text, ...confirmationLines, "", ...describeActivity(activity)],
       data: {
@@ -49,6 +57,7 @@ export const askCommand: Command = {
         confirmations,
         used: activity.used,
         denied: activity.denied,
+        unknown,
       },
       ...(failure === undefined ? { next: `nate test ${assistant}` } : { failure }),
     };

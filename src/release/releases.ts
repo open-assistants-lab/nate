@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { readdir, readFile, rename, writeFile } from "node:fs/promises";
+import { lstat, readdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ProjectError } from "../core/errors.ts";
 import { writeFileAtomic } from "../core/files.ts";
@@ -177,11 +177,22 @@ export async function verifyRelease(root: string, release: Release): Promise<voi
 async function collectProjectFiles(root: string): Promise<ProjectFile[]> {
   const files: ProjectFile[] = [];
   const nate = join(root, "nate.yaml");
+  await refuseLink(nate);
   files.push({ path: "nate.yaml", content: await readFile(nate, "utf8") });
   for (const folder of ["systems", "assistants"]) {
+    await refuseLink(join(root, folder));
     for (const file of await readTree(join(root, folder), folder)) files.push(file);
   }
   return files.sort((a, b) => (a.path < b.path ? -1 : 1));
+}
+
+function linkError(path: string): ProjectError {
+  return new ProjectError(`${path} is a symbolic link, so it cannot be released.`, { file: path, hint: "Replace the link with a copy of the file." });
+}
+
+async function refuseLink(path: string): Promise<void> {
+  const info = await lstat(path).catch(() => undefined);
+  if (info?.isSymbolicLink()) throw linkError(path);
 }
 
 /** Reads regular files under `dir`, skipping dot entries and people.yaml. Refuses symbolic links. */
@@ -198,12 +209,7 @@ async function readTree(dir: string, prefix = ""): Promise<ProjectFile[]> {
     if (entry.name.startsWith(".") || entry.name === "people.yaml") continue;
     const path = join(dir, entry.name);
     const logical = prefix === "" ? entry.name : `${prefix}/${entry.name}`;
-    if (entry.isSymbolicLink()) {
-      throw new ProjectError(`${path} is a symbolic link, so it cannot be released.`, {
-        file: path,
-        hint: "Replace the link with a copy of the file."
-      });
-    }
+    if (entry.isSymbolicLink()) throw linkError(path);
     if (entry.isDirectory()) {
       files.push(...(await readTree(path, logical)));
     } else if (entry.isFile()) {
@@ -243,7 +249,7 @@ function rollbackNotice(from: number, to: number): string {
   return [
     `Release ${to} is now current, rolled back from release ${from}. Your working files were not changed.`,
     "People's access is not rolled back: it is still what people.yaml says. Changes already made in business systems stay made.",
-    "Your working files still hold the changes from the earlier release. The next nate release or nate deploy will release them again unless you revert them first.",
+    "Your working files still hold the newer version, and nate ask and nate test use those. nate deploy uses the release above until you edit a file or run nate release.",
   ].join("\n");
 }
 

@@ -214,7 +214,8 @@ describe("nate from an empty folder to a tested assistant", () => {
   it("a change whose reply is lost is listed as open, and resolve records what happened", async () => {
     api.nextWrite = "apply-then-drop";
     const sent = await nate(["ask", "stock_checker", "--as", "maria", "--confirm", "--json", 'call:shop_set_price {"siteId":"north","itemId":"croissant","price":6}']);
-    assert.equal(sent.code, 0, sent.stderr);
+    assert.equal(sent.code, 1, "an uncertain change is not a success");
+    assert.equal((sent.json().unknown as string[]).length, 1);
     assert.equal(api.state.prices["north/croissant"], 6);
     assert.match(String(sent.json().reply), /unknown/);
 

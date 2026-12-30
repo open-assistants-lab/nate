@@ -2,6 +2,7 @@ import { rmSync } from "node:fs";
 import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ProjectError, loadProject } from "../core/index.ts";
+import { isAlive } from "../core/lock.ts";
 import { generateEveApp } from "../eve/generate.ts";
 import { ReceiptLog, type Receipt } from "../runtime/index.ts";
 import { Conversation, startApp, type Reply, type RunningApp } from "../server/local.ts";
@@ -32,15 +33,6 @@ async function lockAssistant(root: string, assistant: string): Promise<() => Pro
     }
   }
   throw new ProjectError(`${assistant} could not be locked.`, { file, hint: "Try again. If nothing else is running, delete the file." });
-}
-
-function isAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "EPERM";
-  }
 }
 
 export function dataDirOf(root: string, assistant: string): string {

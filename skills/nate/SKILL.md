@@ -29,7 +29,10 @@ nate check
 
 - `--scope` names the input that says which site, account or region a request is about. It is what lets one shared login serve people with different access. Without it, only people with `--scope '*'` can use the action.
 - `connect` adds reads only. Add a change by name: `--write setPrice`.
-- Read `systems/<id>.yaml` after connecting. Remove fields staff should not see, such as cost, from `response.fields`. This is the most common mistake.
+- Read `systems/<id>.yaml` after connecting, and remove what staff should not see or send. This is the most common mistake. `response.fields` limits what comes back; `inputs` limits what can be sent. A confidential value such as cost often appears in both.
+- For one person, narrow further with `--field` on `nate allow`.
+- An API on your own machine is `http://127.0.0.1:<port>` while you try things, but a container must reach it as `http://host.docker.internal:<port>`. Set `NATE_<SYSTEM>_BASE_URL` for one environment without editing the file.
+- A change (write) can belong to only one assistant. Reads can be shared.
 - Write `assistants/<id>/instructions.md` in the business's own words: what counts as late, what to say when something is missing, what to leave to a person.
 
 ## Try it
@@ -39,6 +42,8 @@ nate ask stock_checker --as maria "What was counted at north today?"
 ```
 
 The result shows which actions ran and which were refused. Always try three people: one who may, one who may at another site, and one who may not.
+
+Without a model account, use `--model mock:mock` on `nate new`. That model only follows messages written as `call:<system>_<action> <json>`, for example `call:shop_list_counts {"siteId":"north"}`, and replies with the raw result. It tests access and wiring, not wording. Say so when you report.
 
 Then write what you learned as tests in `assistants/<id>/tests.yaml`, including at least one refusal, and run `nate test`:
 
@@ -50,13 +55,15 @@ tests:
     expect: { denied: true, neverSays: ["Harbour Quay"] }
 ```
 
+What `expect` can hold: `used` and `notUsed` (actions), `denied` and `asksToConfirm` (true or false), `says` and `neverSays` (text in the reply). `ask` can be a list, for a conversation. A test never makes a change, even for someone with `--direct`.
+
 The assistant may answer from what it already knows without calling anything. For a refusal, check `neverSays` as well as `denied`.
 
 ## Changes
 
 A change shows the person every value and waits for them to confirm. `--direct` on `nate allow` removes that step; use it only when the business asks for it.
 
-If a reply is lost, the result is `unknown`. Nate will not send that change again. Ask a person to look in the business system, then record what they found with `nate resolve <receipt> happened` or `did-not-happen`. Never resolve it on a guess.
+If a reply is lost, the result is `unknown`, and `nate ask` exits with 1. Nate will not send that change again. Ask a person to look in the business system, then record what they found with `nate resolve <receipt> happened` or `did-not-happen`. Never resolve it on a guess.
 
 ## Deploy
 
@@ -66,7 +73,11 @@ nate deploy
 
 This saves a release and writes `.nate/deploy/`: a Compose file, one app per assistant and a README for whoever runs the server. Show the person the access list it prints and get their yes before `nate deploy --up` or before anything goes to a real server.
 
-`nate rollback` restores an earlier definition. It does not restore access people had then, and it does not undo changes already made in the business system.
+Each assistant keeps its own `port` from `assistant.yaml`. If something else uses it, change it there.
+
+To take access away, run `nate revoke`: it applies to the deployed copy at once. To give access, run `nate allow` and then `nate sync-access`.
+
+`nate rollback` restores an earlier definition. Run `nate deploy` after it. It does not restore access people had then, and it does not undo changes already made in the business system.
 
 ## Stop and ask the person when
 

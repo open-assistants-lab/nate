@@ -73,6 +73,8 @@ async function converse(app: RunningApp, person: string, ctx: Context, write: (t
     }
   } finally {
     reader.close();
+    // A terminal left open for reading would keep the command running after /quit.
+    (ctx.io.stdin as Partial<NodeJS.ReadStream>).destroy?.();
   }
   write("\n");
   return turns;
