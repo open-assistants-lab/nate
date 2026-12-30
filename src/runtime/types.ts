@@ -1,0 +1,110 @@
+/** Shared shapes. This folder is copied into generated apps: import only node builtins, `yaml` and `ajv`. */
+
+export type JsonSchema = Record<string, unknown>;
+
+export type Effect = "read" | "write";
+
+export interface ActionParam {
+  /** Input name shown to the model. Unique within the action. */
+  name: string;
+  /** Where the value goes in the HTTP request. `body` means a top-level JSON body property. */
+  in: "path" | "query" | "header" | "body";
+  required: boolean;
+  schema: JsonSchema;
+  description?: string;
+}
+
+/** A system action, fully resolved. Everything the guard needs to decide and call. */
+export interface CompiledAction {
+  /** `<system>.<action>`, for example `stock.list_counts`. */
+  id: string;
+  /** Tool name given to the model: `<system>_<action>`. */
+  toolName: string;
+  system: string;
+  description: string;
+  effect: Effect;
+  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+  /** Path template such as `/sites/{siteId}/counts`. */
+  path: string;
+  baseUrl: string;
+  auth: SystemAuth;
+  params: ActionParam[];
+  /** Input that carries the scope (a site, account or region). Absent: the action cannot be limited by scope. */
+  scopeParam?: string;
+  response: {
+    /** Dot path to the array of rows. `""` means the body itself is the array. Absent: the body is one record. */
+    items?: string;
+    /** Field on each row, or on the record, that holds its scope. */
+    scopeField?: string;
+    /** Only these top-level row/record fields reach the model. Absent: all fields. */
+    fields?: string[];
+  };
+}
+
+export type SystemAuth =
+  | { type: "none" }
+  | { type: "bearer"; env: string }
+  | { type: "header"; header: string; env: string };
+
+export interface CompiledAssistant {
+  business: string;
+  timezone: string;
+  assistant: string;
+  name: string;
+  /** Content hash of the definition this app was generated from. */
+  revision: string;
+  actions: CompiledAction[];
+}
+
+export interface Grant {
+  action: string;
+  /** Exact scope values, or `"*"` for every scope. */
+  scopes: string[] | "*";
+  /** Narrows the action's own field list. Never widens it. */
+  fields?: string[];
+  /** Writes only. Default `confirm`. */
+  mode?: "confirm" | "direct";
+}
+
+export interface Person {
+  id: string;
+  name: string;
+  /** Telegram numeric user id, as a string. */
+  telegram?: string;
+  grants: Grant[];
+}
+
+export type People = Record<string, Person>;
+
+export type Decision =
+  | { decision: "allow" | "confirm"; scopes: string[] | "*"; fields?: string[] }
+  | { decision: "deny"; reason: string };
+
+export type ActionResult =
+  | { status: "ok"; data: unknown }
+  | { status: "denied"; reason: string }
+  | { status: "failed"; reason: string; httpStatus?: number }
+  /** A change was sent, but its effect is not known. Never retry it automatically. */
+  | { status: "unknown"; reason: string; receipt: string };
+
+export interface Receipt {
+  /** Unique per record line's subject: one call has one id across its lines. */
+  id: string;
+  at: string;
+  phase: "denied" | "attempted" | "settled" | "resolved";
+  person: string;
+  assistant: string;
+  revision: string;
+  action: string;
+  effect: Effect;
+  session: string;
+  call: string;
+  /** Scope values asked for. Never other input values or business records. */
+  scopes: string[] | "*";
+  /** Hash of person-independent action + input, to recognise the same change. */
+  inputHash: string;
+  confirmed?: boolean;
+  outcome?: "ok" | "failed" | "unknown" | "happened" | "did_not_happen";
+  httpStatus?: number;
+  reason?: string;
+}

@@ -9,3 +9,7 @@ node_modules/
 .venv/
 __pycache__/
 target/
+dist/
+.nate/
+*.tgz
+.superpowers/
