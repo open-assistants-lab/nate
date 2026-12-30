@@ -36,7 +36,7 @@ acme/
 2. **The guard decides twice:** when the model asks, and again when the call runs. It reads `people.yaml` each time, so removing access works without a restart.
 3. **Rows and fields are filtered before the model sees them.** If a scoped response does not have the declared shape, it is withheld.
 4. **Changes need confirmation by default.** `direct` must be granted explicitly. Confirmation comes from the person who asked. It is not independent approval.
-5. **An uncertain change is never repeated.** The guard records an attempt before sending it. A lost reply becomes `unknown`, and the same change stays blocked until someone resolves it.
+5. **An uncertain change is never repeated.** The guard records an attempt before sending it. A lost reply becomes `unknown`, and the same change stays blocked until someone resolves it. A change belongs to one assistant, because each keeps its own record.
 6. **When access changes, the old conversation is closed to that person**, because a transcript can contain data they may no longer see.
 7. **A rollback restores definitions, never people's access.**
 8. **Secrets are referenced by variable name.** They never appear in definitions, generated files, receipts or output.

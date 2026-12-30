@@ -1,6 +1,6 @@
 # Nate research index
 
-**30 December 2026 UTC · 16 discovery studies.** Each dated note records its method, evidence, limitations, conclusions and open questions. Vendor documentation is evidence of documented behaviour, not evidence of successful operation here. Older notes preserve candidates that later drafts narrow. Numbers in individual study titles refer to their series, not release order.
+**30 December 2026 UTC · 17 studies.** Each dated note records its method, evidence, limitations, conclusions and open questions. Vendor documentation is evidence of documented behaviour, not evidence of successful operation here. Older notes preserve candidates that later drafts narrow. Numbers in individual study titles refer to their series, not release order.
 
 Return to the [peer review brief](../../PEER_REVIEW.md) or [validation plan](../product/validation-plan.md).
 
@@ -10,6 +10,7 @@ Return to the [peer review brief](../../PEER_REVIEW.md) or [validation plan](../
 |---|---|
 | [Competitive landscape](2026-12-30-competitive-landscape.md) | Why not a small Eve project, existing platform or specialist reporting tool? |
 | [Building agents](2026-12-30-building-agents.md) | How could an engineer or owner drive Nate from an agent they already use? |
+| [First build trial](2026-12-30-first-build-trial.md) | Did Nate save an engineer's coding agent any work compared with plain Eve? |
 | [Eve runtime](2026-12-30-eve-runtime.md) | What should Nate reuse, and what must it verify independently? |
 | [Shared agents and teams](2026-12-30-identity-and-teams.md) | Who asks, acts, approves and receives the result? |
 

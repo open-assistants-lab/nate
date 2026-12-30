@@ -2,7 +2,7 @@
 
 **30 December 2026 UTC · Product discovery · Request for independent review**
 
-Nate is a proposed self-hosted platform that helps engineers deploy AI solutions for businesses quickly, and helps owners extend them. Engineers can work through a coding agent and owners through a personal agent. Staff use existing applications and messaging channels. There is no Nate application to install, test or audit yet. This review asks whether the proposed product is necessary, safe to narrow into a first experiment and practical for businesses with older systems.
+Nate is a proposed self-hosted platform that helps engineers deploy AI solutions for businesses quickly, and helps owners extend them. Engineers can work through a coding agent and owners through a personal agent. Staff use existing applications and messaging channels. An early build of the engineer's path exists; see the [README](README.md) and [first trial](docs/research/2026-12-30-first-build-trial.md). This review asks whether the proposed product is necessary, safe to narrow into a first experiment and practical for businesses with older systems.
 
 **Central question:** Does Nate shorten the path from a business problem to a working specialist, for an engineer first and then an owner? Can a second operator change, check and restore a business rule without engineering help, while preserving the original system's permissions and producing a result the operator can independently verify? Would a small project using Eve directly, or a report without an agent, do this just as well?
 
@@ -13,7 +13,7 @@ Nate is a proposed self-hosted platform that helps engineers deploy AI solutions
 3. [Domain model](docs/product/domain-model.md) and [identity and access](docs/product/identity-and-access.md) — who may do what, with whose credentials and what evidence.
 4. [Six reference scenarios](docs/product/reference-scenarios.md) — synthetic examples, including a shared account and an application with no API.
 5. [Proposed validation plan](docs/product/validation-plan.md) — controls, comparison methods, stop conditions and the proposed engineering experience. No experiments have been run.
-6. [Research index](docs/research/README.md) — all 16 studies, with original sources and limitations. Use these to challenge the conclusions, not as independent proof that Nate works.
+6. [Research index](docs/research/README.md) — all 17 studies, with original sources and limitations. Use these to challenge the conclusions, not as independent proof that Nate works.
 
 If time is short, read the requirements, S1 and S5 in the scenarios, and the first comparison in the plan. For a security review, prioritise S2–S4, the identity draft and the policy comparison.
 

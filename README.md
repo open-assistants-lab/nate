@@ -34,7 +34,7 @@ The `mock` model only follows `call:` messages. For real answers use `--model an
 
 If you use a coding agent, point it at [the skill](skills/nate/SKILL.md) and tell it about the business. How it works: [design](docs/architecture/2026-12-30-fde-first-build.md).
 
-**For peer reviewers:** [Review brief and reading order](PEER_REVIEW.md) · [Context](docs/product/review-context.md) · [Proposed validation plan](docs/product/validation-plan.md) · [All 16 studies](docs/research/README.md)
+**For peer reviewers:** [Review brief and reading order](PEER_REVIEW.md) · [Context](docs/product/review-context.md) · [Proposed validation plan](docs/product/validation-plan.md) · [All 17 studies](docs/research/README.md)
 
 ## Start here
 
@@ -59,6 +59,7 @@ If you use a coding agent, point it at [the skill](skills/nate/SKILL.md) and tel
 
 ### Building with Nate
 
+- [First build trial: Nate against plain Eve](docs/research/2026-12-30-first-build-trial.md)
 - [Building through coding and personal agents](docs/research/2026-12-30-building-agents.md)
 
 ### Earlier studies
