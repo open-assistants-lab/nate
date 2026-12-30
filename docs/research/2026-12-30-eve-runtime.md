@@ -37,3 +37,12 @@ Owner: acceptable resource budget, supported upgrade policy and the first requir
 ## Status of this document
 
 Static dependency and capability assessment. Not a deployment certification or an implementation plan.
+
+## Follow-up from the first build (30 December 2026)
+
+Eve 1.29.0 was installed and run locally, with a scripted model and Telegram simulated by a local server.
+
+- **Observed:** a build took about two seconds. An approval policy runs when the model asks and again after the person answers. `ctx.approval` is present only when a person approved. Session state and an unresolved change survived a restart of the same version.
+- **Observed:** Eve's command line sends usage telemetry to Vercel by default, including from `eve start`. Its documentation lists version, platform, command, outcome and random identifiers, and says prompts and files are not sent. Nate sets `EVE_TELEMETRY_DISABLED=1`.
+- **Observed:** a web session refuses a caller whose recorded identity differs, so putting a fingerprint of the person's access in the identity closes old conversations when access changes.
+- **Not tested:** upgrades between Eve versions, real Telegram, long waits, load and memory.

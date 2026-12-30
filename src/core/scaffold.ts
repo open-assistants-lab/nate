@@ -30,6 +30,8 @@ export interface AddAssistantOptions {
   actions: string[];
   /** Telegram bot username, without the @. */
   telegramBot?: string;
+  /** Default: the next free one in this project, from 4100. */
+  port?: number;
 }
 
 /** Creates a new project in an empty or new folder. Returns the files written, relative to it. */
@@ -84,10 +86,12 @@ export async function addAssistant(root: string, opts: AddAssistantOptions): Pro
     });
   }
 
+  const port = await choosePort(root, opts.port);
   const file: AssistantFile = {
     name: opts.name,
     purpose: opts.purpose,
     actions: opts.actions,
+    port,
     channels: {
       web: true,
       ...(opts.telegramBot === undefined ? {} : { telegram: { botUsername: opts.telegramBot } })
@@ -108,6 +112,22 @@ export async function addAssistant(root: string, opts: AddAssistantOptions): Pro
     await writeFileAtomic(join(dir, name), text);
   }
   return writes.map(([name]) => join("assistants", opts.id, name));
+}
+
+export const FIRST_PORT = 4100;
+
+/** The port asked for, or the next one after every port this project already uses. */
+async function choosePort(root: string, wanted: number | undefined): Promise<number> {
+  const used = new Map<number, string>();
+  for (const entry of await readdir(join(root, "assistants"), { withFileTypes: true }).catch(() => [])) {
+    if (!entry.isDirectory()) continue;
+    const file = await parseYamlFile(join(root, "assistants", entry.name, "assistant.yaml"), AssistantFileSchema);
+    if (file.port !== undefined) used.set(file.port, entry.name);
+  }
+  if (wanted === undefined) return Math.max(FIRST_PORT - 1, ...used.keys()) + 1;
+  const owner = used.get(wanted);
+  if (owner !== undefined) throw new ProjectError(`Port ${wanted} is already used by ${owner}.`, { hint: "Choose another --port, or leave it out." });
+  return wanted;
 }
 
 async function checkActionExists(root: string, ref: string): Promise<void> {

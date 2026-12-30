@@ -104,8 +104,10 @@ export const AssistantFileSchema = z.strictObject({
   name: NonEmpty,
   purpose: NonEmpty,
   actions: z.array(ActionRefSchema),
+  /** Fixed, because the business's website or proxy points at it. */
+  port: z.int().min(1024).max(65535).optional(),
   channels: z.strictObject({
-    web: z.boolean().optional(),
+    web: z.literal(true, "web is always on; it needs a signed token. Remove this line").optional(),
     telegram: z.strictObject({
       botUsername: z.string().regex(/^[A-Za-z0-9_]{5,32}$/, "use the bot's username without the @")
     }).optional()

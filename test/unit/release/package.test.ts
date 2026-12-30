@@ -6,7 +6,7 @@ import YAML from "yaml";
 import { ProjectError } from "../../../src/core/errors.ts";
 import { parsePeople } from "../../../src/runtime/people.ts";
 import { createRelease, rollback } from "../../../src/release/releases.ts";
-import { buildPackage, syncAccess } from "../../../src/release/package.ts";
+import { buildPackage, planServices, syncAccess } from "../../../src/release/package.ts";
 import { addAirportAssistant, filesUnder, releaseProject, removeProject, textUnder } from "./support.ts";
 
 type Compose = {
@@ -235,6 +235,20 @@ describe("syncAccess", () => {
     await writeFile(join(root, "people.yaml"), "people:\n  maria:\n    name: Maria\n    grants: nope\n");
     await assert.rejects(syncAccess(root, dir), (error: unknown) => error instanceof ProjectError && /people\.yaml/.test(error.message));
     assert.equal(await readFile(join(dir, "access", "people.yaml"), "utf8"), before);
+  });
+});
+
+describe("planServices", () => {
+  const project = (ports: Record<string, number | undefined>) =>
+    ({ assistants: Object.fromEntries(Object.entries(ports).map(([id, port]) => [id, { file: { port } }])) }) as unknown as Parameters<typeof planServices>[0];
+  const ports = (p: Record<string, number | undefined>) => Object.fromEntries(planServices(project(p)).map((s) => [s.assistant, s.port]));
+
+  it("keeps each assistant's port when another is added", () => {
+    assert.deepEqual(ports({ stock: 4100, airport: 4101 }), { airport: 4101, stock: 4100 });
+    assert.deepEqual(ports({ stock: 4100, airport: undefined }), { airport: 4101, stock: 4100 });
+  });
+  it("refuses two assistants on one port", () => {
+    assert.throws(() => ports({ a: 4100, b: 4100 }), /both use port 4100/);
   });
 });
 

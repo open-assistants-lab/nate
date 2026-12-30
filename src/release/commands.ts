@@ -2,9 +2,10 @@ import { spawn } from "node:child_process";
 import { stat } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { ProjectError } from "../core/errors.ts";
+import { loadProject } from "../core/project.ts";
 import { loadPeople } from "../runtime/index.ts";
 import { buildPackage, DEFAULT_PACKAGE_DIR, planServices, syncAccess, type BuiltPackage, type PackageService } from "./package.ts";
-import { createRelease, releaseForDeploy, currentRelease, listReleases, rollback, type Release } from "./releases.ts";
+import { createRelease, releaseForDeploy, currentRelease, listReleases, releaseProjectDir, rollback, type Release } from "./releases.ts";
 
 export interface CommandContext {
   root: string;
@@ -233,7 +234,7 @@ export const releaseCommands: Record<string, ReleaseCommand> = {
     run: (args, ctx) => guarded(ctx, async () => {
       parseArgs(args, [], []);
       const release = (await currentRelease(ctx.root)) ?? null;
-      const services = await Promise.all(planServices(release === null ? [] : Object.keys(release.assistants)).map(async (service) => ({
+      const services = await Promise.all((release === null ? [] : planServices(await loadProject(releaseProjectDir(ctx.root, release.number), { requirePeople: false }))).map(async (service) => ({
         ...service,
         health: await health(service.port),
       })));

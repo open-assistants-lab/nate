@@ -6,7 +6,33 @@ Nate is Open Assistants Lab’s proposed self-hosted platform for engineers to d
 
 **Work through the agent you already use.** Engineers could drive Nate from Etti, Claude Code, Codex, Pi or OpenCode; owners from Ade, Muse, dots or Claude Duet. This is the intended direction, not current support.
 
-**Status: product discovery.** This repository contains documentation, not installable software. Examples are illustrative. No SDK, runtime adapter or integration has shipped.
+**Status: early build, on a local branch.** The engineer's path works on made-up data: connect a business system, set access, try questions, test, and package for a server. Nothing is published, and it has not run against a real business system or a real model.
+
+## Try it
+
+You need Node 24 or later. Docker is needed only for `nate deploy --up`.
+
+```bash
+npm install && npm run build
+node test/support/harbour-api.ts 4010 &          # a made-up shop system
+alias nate="node $PWD/dist/cli/main.js"
+SPEC=$PWD/examples/harbour/shop.openapi.json
+
+nate new /tmp/harbour --business "Harbour Bakery" --timezone Australia/Sydney --model mock:mock
+cd /tmp/harbour
+nate connect shop --spec "$SPEC" --auth bearer:SHOP_TOKEN --scope siteId
+nate add stock_checker --name "Stock checker" --purpose "Tell shop managers what was counted" --action shop.list_counts
+nate person maria --name Maria
+nate allow maria shop.list_counts --scope north
+echo "SHOP_TOKEN=harbour-demo-token" > .env
+nate check
+nate ask stock_checker --as maria 'call:shop_list_counts {"siteId":"north"}'
+nate ask stock_checker --as maria 'call:shop_list_counts {"siteId":"harbour"}'   # refused
+```
+
+The `mock` model only follows `call:` messages. For real answers use `--model anthropic:<model>` or `openai-compatible:<model>` and put the key in `.env`.
+
+If you use a coding agent, point it at [the skill](skills/nate/SKILL.md) and tell it about the business. How it works: [design](docs/architecture/2026-12-30-fde-first-build.md).
 
 **For peer reviewers:** [Review brief and reading order](PEER_REVIEW.md) · [Context](docs/product/review-context.md) · [Proposed validation plan](docs/product/validation-plan.md) · [All 16 studies](docs/research/README.md)
 

@@ -5,6 +5,7 @@ import { promisify } from "node:util";
 import { ProjectError } from "../core/errors.ts";
 import { writeFileAtomic } from "../core/files.ts";
 import { loadProject, type Project } from "../core/project.ts";
+import { FIRST_PORT } from "../core/scaffold.ts";
 import { modelApiKeyEnv } from "../core/formats.ts";
 import { generateEveApp } from "../eve/generate.ts";
 import { parsePeople, type CompiledAssistant } from "../runtime/index.ts";
@@ -15,7 +16,6 @@ import { currentRelease, releaseProjectDir, verifyRelease } from "./releases.ts"
 const execFileAsync = promisify(execFile);
 
 export const DEFAULT_PACKAGE_DIR = join(".nate", "deploy");
-const FIRST_PORT = 4100;
 const LOCK_TIMEOUT_MS = 180_000;
 
 export interface PackageService {
@@ -70,7 +70,7 @@ export async function buildPackage(root: string, outDir?: string): Promise<Built
   await mkdir(dir, { recursive: true });
   const warnings: string[] = [];
   const telegramCount = ids.filter((id) => project.assistants[id]!.file.channels.telegram !== undefined).length;
-  const services = planServices(ids);
+  const services = planServices(project);
   const composeServices: ComposeService[] = [];
 
   for (const service of services) {
@@ -98,13 +98,25 @@ export async function buildPackage(root: string, outDir?: string): Promise<Built
   return { dir, services, requiredEnv, warnings };
 }
 
-/** Each assistant gets the next port from 4100, in name order. Status and the package both use this plan. */
-export function planServices(assistants: string[]): PackageService[] {
-  return [...assistants].sort().map((assistant, index) => ({
-    assistant,
-    port: FIRST_PORT + index,
-    publicUrlEnv: `${envPrefix(assistant)}_PUBLIC_URL`,
-  }));
+/** Each assistant's own port. One without a port gets the next free one. Status and the package both use this plan. */
+export function planServices(project: Project): PackageService[] {
+  const ids = Object.keys(project.assistants).sort();
+  const taken = new Map<number, string>();
+  for (const id of ids) {
+    const port = project.assistants[id]!.file.port;
+    if (port === undefined) continue;
+    if (taken.has(port)) throw new ProjectError(`${taken.get(port)} and ${id} both use port ${port}.`, { hint: `Change port in assistants/${id}/assistant.yaml.` });
+    taken.set(port, id);
+  }
+  return ids.map((assistant) => {
+    let port = project.assistants[assistant]!.file.port;
+    if (port === undefined) {
+      port = FIRST_PORT;
+      while (taken.has(port)) port++;
+      taken.set(port, assistant);
+    }
+    return { assistant, port, publicUrlEnv: `${envPrefix(assistant)}_PUBLIC_URL` };
+  });
 }
 
 /**

@@ -40,7 +40,9 @@ acme/
 6. **When access changes, the old conversation is closed to that person**, because a transcript can contain data they may no longer see.
 7. **A rollback restores definitions, never people's access.**
 8. **Secrets are referenced by variable name.** They never appear in definitions, generated files, receipts or output.
-9. Importing an API enables reads only. Each write is named explicitly.
+9. `nate test` never sends a change, even for someone with `direct` access.
+10. Eve's vendor telemetry is off in every app Nate runs or packages. Eve turns it on by default.
+11. Importing an API enables reads only. Each write is named explicitly.
 
 ## Parts
 
