@@ -12,6 +12,7 @@ import { receiptsCommand } from "./receipts.ts";
 import { releaseCliCommands } from "./release.ts";
 import { resolveCommand } from "./resolve.ts";
 import { revokeCommand } from "./revoke.ts";
+import { signedInCommand } from "./signed-in.ts";
 import { testCommand } from "./test.ts";
 import { tokenCommand } from "./token.ts";
 
@@ -21,6 +22,7 @@ export const commands: Record<string, Command> = {
   connect: connectCommand,
   add: addCommand,
   person: personCommand,
+  "signed-in": signedInCommand,
   allow: allowCommand,
   revoke: revokeCommand,
   access: accessCommand,

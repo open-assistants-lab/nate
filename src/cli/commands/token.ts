@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { loadProject, ProjectError } from "../../core/index.ts";
 import { mintWebToken } from "../../runtime/web-token.ts";
-import { readProjectEnv } from "../../server/local.ts";
+import { readProjectEnv, tokenSubject } from "../../server/local.ts";
 import type { Command } from "../command.ts";
 import { projectRoot, requirePerson } from "../project.ts";
 
@@ -36,7 +36,7 @@ export const tokenCommand: Command = {
       });
     }
     ctx.progress(`Valid for ${LIFETIME_S / 60} minutes. Send it as: Authorization: Bearer <token>`);
-    const token = mintWebToken({ person, assistant, secret, lifetimeS: LIFETIME_S });
+    const token = mintWebToken({ ...tokenSubject(person), assistant, secret, lifetimeS: LIFETIME_S });
     return {
       // Only the token, so `$(nate token ...)` works.
       lines: [token],

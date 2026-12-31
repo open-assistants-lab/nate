@@ -3,7 +3,7 @@ import { realpath, stat } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { ProjectError } from "../core/errors.ts";
 import { loadProject } from "../core/project.ts";
-import { loadPeople, type People } from "../runtime/index.ts";
+import { SIGNED_IN, loadPeople, type People } from "../runtime/index.ts";
 import { readProjectEnv } from "../server/local.ts";
 import { runDocker } from "./docker.ts";
 import { serviceHealth, type ServiceHealth } from "./health.ts";
@@ -194,7 +194,9 @@ async function startAndWait(root: string, built: BuiltPackage): Promise<CheckedS
 /** The grants that will apply, one row per person and grant. */
 async function accessRows(root: string): Promise<{ person: string; action: string; scopes: string; fields: string; mode: string }[]> {
   const people = await loadPeople(join(root, "people.yaml"));
-  return Object.values(people).sort((a, b) => (a.id < b.id ? -1 : 1)).flatMap((person) => person.grants.map((grant) => ({
+  const everyone = people[SIGNED_IN];
+  const all = [...Object.values(people).sort((a, b) => (a.id < b.id ? -1 : 1)), ...(everyone === undefined ? [] : [{ id: `anyone signed in (${everyone.from})`, grants: everyone.grants }])];
+  return all.flatMap((person) => person.grants.map((grant) => ({
     person: person.id,
     action: grant.action,
     scopes: grant.scopes === "*" ? "*" : grant.scopes.join(", "),

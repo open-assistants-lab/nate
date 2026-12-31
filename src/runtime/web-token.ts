@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { signedInId } from "./people.ts";
 
 /** Longest life a token may ask for. A host mints one per request or page, not per login. */
 const MAX_LIFETIME_S = 60 * 60;
@@ -13,15 +14,18 @@ function requireSecret(secret: string | undefined): string {
 }
 
 /** Called by the host application, on its server, after it has signed the person in. */
-export function mintWebToken(opts: { person: string; assistant: string; secret: string; lifetimeS?: number; now?: Date }): string {
+export function mintWebToken(opts: { person: string; from?: string; assistant: string; secret: string; lifetimeS?: number; now?: Date }): string {
   const secret = requireSecret(opts.secret);
   const iat = Math.floor((opts.now ?? new Date()).getTime() / 1000);
   const exp = iat + Math.min(opts.lifetimeS ?? 600, MAX_LIFETIME_S);
-  const text = `${b64(JSON.stringify({ alg: "HS256", typ: "JWT" }))}.${b64(JSON.stringify({ sub: opts.person, aud: opts.assistant, iat, exp }))}`;
+  const text = `${b64(JSON.stringify({ alg: "HS256", typ: "JWT" }))}.${b64(JSON.stringify({ sub: opts.person, aud: opts.assistant, ...(opts.from === undefined ? {} : { from: opts.from }), iat, exp }))}`;
   return `${text}.${sign(text, secret).toString("base64url")}`;
 }
 
-/** Returns the person id, or undefined for any token that is not exactly right. */
+/**
+ * Returns the person id, or undefined for any token that is not exactly right. A token with `from` names someone by
+ * the host application's own id, and is returned as `hub:123` so it can never be mistaken for a listed person.
+ */
 export function verifyWebToken(token: string | undefined, opts: { assistant: string; secret: string | undefined; now?: Date }): string | undefined {
   const secret = requireSecret(opts.secret);
   const parts = token?.split(".") ?? [];
@@ -34,11 +38,12 @@ export function verifyWebToken(token: string | undefined, opts: { assistant: str
     const header = JSON.parse(Buffer.from(head, "base64url").toString()) as Record<string, unknown>;
     const claims = JSON.parse(Buffer.from(body, "base64url").toString()) as Record<string, unknown>;
     const now = Math.floor((opts.now ?? new Date()).getTime() / 1000);
-    const { sub, aud, iat, exp } = claims;
+    const { sub, aud, from, iat, exp } = claims;
     if (header.alg !== "HS256" || aud !== opts.assistant || typeof sub !== "string" || sub === "") return undefined;
     if (typeof iat !== "number" || typeof exp !== "number") return undefined;
     if (iat > now + CLOCK_SKEW_S || exp <= now || exp - iat > MAX_LIFETIME_S) return undefined;
-    return sub;
+    if (from === undefined) return sub.includes(":") ? undefined : sub;
+    return typeof from === "string" && /^[a-z][a-z0-9_]*$/.test(from) ? signedInId(from, sub) : undefined;
   } catch {
     return undefined;
   }

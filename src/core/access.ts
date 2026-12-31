@@ -2,11 +2,12 @@ import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { isMap, isSeq, parseDocument, type Document } from "yaml";
 import { accessFingerprint, parsePeople } from "../runtime/people.ts";
-import type { Effect, Grant, People, Person } from "../runtime/types.ts";
+import { SIGNED_IN, type Effect, type Grant, type People, type Person } from "../runtime/types.ts";
 import { ProjectError } from "./errors.ts";
 import { withFileLock } from "./lock.ts";
 import { writeFileAtomic } from "./files.ts";
 import { ID_PATTERN, parseYamlFile, SystemFileSchema, type SystemAction } from "./formats.ts";
+import type { AssistantFile } from "./formats.ts";
 import type { Project } from "./project.ts";
 
 export interface AddPersonOptions {
@@ -88,21 +89,21 @@ export async function allow(root: string, opts: AllowOptions): Promise<GrantChan
   const { before, after } = await changePeople(root, (doc, people) => {
     const person = personOrThrow(root, people, opts.person);
     if (person.grants.some((existing) => sameGrant(existing, grant))) return false;
-    const path = ["people", opts.person, "grants"];
+    const path = [...personPath(opts.person), "grants"];
     openCollection(doc, path, "list");
     const node = doc.createNode(grant);
     if (isMap(node)) node.flow = true;
     doc.addIn(path, node);
     return true;
   });
-  return { before: before[opts.person]?.grants ?? [], after: after[opts.person]?.grants ?? [] };
+  return { before: grantsOf(before, opts.person), after: grantsOf(after, opts.person) };
 }
 
 /** Removes a person's grants for one action, or for every action. Reads only people.yaml, so unrelated project errors never block it. */
 export async function revoke(root: string, opts: RevokeOptions): Promise<GrantChange> {
   const { before, after } = await changePeople(root, (doc, people) => {
     personOrThrow(root, people, opts.person);
-    const list = doc.getIn(["people", opts.person, "grants"], true);
+    const list = doc.getIn([...personPath(opts.person), "grants"], true);
     if (!isSeq(list)) return false;
     let removed = false;
     for (let index = list.items.length - 1; index >= 0; index--) {
@@ -114,7 +115,7 @@ export async function revoke(root: string, opts: RevokeOptions): Promise<GrantCh
     }
     return removed;
   });
-  return { before: before[opts.person]?.grants ?? [], after: after[opts.person]?.grants ?? [] };
+  return { before: grantsOf(before, opts.person), after: grantsOf(after, opts.person) };
 }
 
 /** Reads and validates people.yaml. Errors name the file and the key, and say what to do. */
@@ -125,7 +126,8 @@ export async function loadPeopleFile(root: string): Promise<People> {
 /** One row per grant, with the action's effect and the assistants that list it. */
 export function accessMatrix(project: Project, people: People): AccessRow[] {
   const rows: AccessRow[] = [];
-  for (const person of Object.values(people)) {
+  const everyone = people[SIGNED_IN];
+  for (const person of [...Object.values(people), ...(everyone === undefined ? [] : [{ id: EVERYONE, grants: everyone.grants }])]) {
     for (const grant of person.grants) {
       const definition = systemDefinition(project, grant.action);
       const effect = definition?.effect ?? "unknown";
@@ -136,7 +138,7 @@ export function accessMatrix(project: Project, people: People): AccessRow[] {
         scopes: grant.scopes,
         fields: grant.fields ?? null,
         mode: effect === "write" ? (grant.mode ?? "confirm") : null,
-        assistants: Object.keys(project.assistants).filter((id) => project.assistants[id]?.file.actions.includes(grant.action)),
+        assistants: Object.keys(project.assistants).filter((id) => uses(project.assistants[id]?.file, grant.action)),
       });
     }
   }
@@ -146,8 +148,34 @@ export function accessMatrix(project: Project, people: People): AccessRow[] {
 /** The action as its system file defines it, or undefined when the system or action is not there. */
 export function systemDefinition(project: Project, actionId: string): SystemAction | undefined {
   const [system, name] = actionId.split(".");
+  if (system === "own") {
+    const exists = Object.values(project.assistants).some((assistant) => name !== undefined && assistant.file.tools?.includes(name));
+    return exists ? { operation: name!, effect: "read" } : undefined;
+  }
   if (system === undefined || name === undefined) return undefined;
   return project.systems[system]?.file.actions[name];
+}
+
+/** Stands for everyone the host application has signed in, in commands and tables. */
+export const EVERYONE = "signed-in";
+
+const personPath = (person: string): string[] => (person === EVERYONE ? ["signedIn"] : ["people", person]);
+
+function grantsOf(people: People, person: string): Grant[] {
+  return (person === EVERYONE ? people[SIGNED_IN]?.grants : people[person]?.grants) ?? [];
+}
+
+function uses(file: AssistantFile | undefined, action: string): boolean {
+  return file !== undefined && (file.actions.includes(action) || file.toolActions?.includes(action) === true || (file.tools ?? []).some((name) => `own.${name}` === action));
+}
+
+/** Lets everyone the host application signs in use what they are then granted. */
+export async function addSignedIn(root: string, from: string): Promise<void> {
+  await changePeople(root, (doc, people) => {
+    if (people[SIGNED_IN] !== undefined) throw new ProjectError("people.yaml already has signedIn.", { file: peopleFile(root), hint: `Use nate allow ${EVERYONE} <action>.` });
+    doc.setIn(["signedIn"], doc.createNode({ from, grants: [] }));
+    return true;
+  });
 }
 
 function peopleFile(root: string): string {
@@ -196,7 +224,12 @@ function validPeople(text: string, file: string, hint: string): People {
   }
 }
 
-function personOrThrow(root: string, people: People, id: string): Person {
+function personOrThrow(root: string, people: People, id: string): Pick<Person, "grants"> {
+  if (id === EVERYONE) {
+    const everyone = people[SIGNED_IN];
+    if (everyone === undefined) throw new ProjectError("people.yaml has no signedIn.", { file: peopleFile(root), hint: "Add it first: nate signed-in <id name>, such as nate signed-in hub." });
+    return everyone;
+  }
   const person = people[id];
   if (person === undefined) {
     throw new ProjectError(`There is no person named ${id} in people.yaml.`, {
@@ -228,6 +261,10 @@ async function actionDefinition(root: string, actionId: string): Promise<SystemA
     throw new ProjectError(`"${actionId}" is not an action id.`, {
       hint: "Write it as system.action, for example shop.list_counts.",
     });
+  }
+  if (system === "own") {
+    // Its assistant is checked by nate check. Giving access must not depend on the whole project loading.
+    return { operation: name, effect: "read" };
   }
   const file = join(root, "systems", `${system}.yaml`);
   if (!(await exists(file))) {

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { parse } from "yaml";
 import { canonicalJson } from "./canonical.ts";
-import type { Grant, People, Person } from "./types.ts";
+import { SIGNED_IN, type Grant, type People, type Person, type SignedIn } from "./types.ts";
 
 const PERSON_ID = /^[a-z][a-z0-9_-]*$/;
 const PERSON_KEYS = ["name", "telegram", "ids", "grants"];
@@ -11,7 +11,7 @@ const GRANT_KEYS = ["action", "scopes", "fields", "mode"];
 export function parsePeople(text: string): People {
   const root = parse(text) as unknown;
   if (!isMap(root)) throw new Error("people.yaml must be a mapping with a top-level people key.");
-  rejectUnknownKeys(root, ["people"], "people.yaml");
+  rejectUnknownKeys(root, ["people", "signedIn"], "people.yaml");
   if (!isMap(root.people)) throw new Error("people.yaml: people must be a mapping of person ids to people.");
 
   // Null prototype, so an id such as "constructor" never finds an inherited property.
@@ -38,7 +38,37 @@ export function parsePeople(text: string): People {
     }
     people[id] = person;
   }
+  if (root.signedIn !== undefined) people[SIGNED_IN] = parseSignedIn(root.signedIn);
   return people;
+}
+
+function parseSignedIn(raw: unknown): SignedIn {
+  if (!isMap(raw)) throw new Error("signedIn: must be a mapping with from and grants.");
+  rejectUnknownKeys(raw, ["from", "grants"], "signedIn");
+  if (typeof raw.from !== "string" || !/^[a-z][a-z0-9_]*$/.test(raw.from)) throw new Error("signedIn.from: must name the id the application sends, such as hub.");
+  if (raw.grants !== undefined && !Array.isArray(raw.grants)) throw new Error("signedIn.grants: must be a list.");
+  return { from: raw.from, grants: (raw.grants ?? []).map((grant: unknown, index: number) => parseGrant(`signedIn.grants[${index}]`, grant)) };
+}
+
+/** How a person known only to the host application is named here and in receipts. No listed id can contain a colon. */
+export function signedInId(from: string, user: string): string {
+  return `${from}:${user}`;
+}
+
+/**
+ * Finds a person by id. `hub:123` is whoever the host application calls 123: the listed person with that id if
+ * there is one, so a listing always wins, and otherwise someone with the grants everyone signed in there has.
+ */
+export function personFor(people: People, id: string | undefined): Person | undefined {
+  if (id === undefined) return undefined;
+  if (Object.hasOwn(people, id)) return people[id];
+  const everyone = people[SIGNED_IN];
+  const colon = id.indexOf(":");
+  if (everyone === undefined || colon < 1 || id.slice(0, colon) !== everyone.from) return undefined;
+  const user = id.slice(colon + 1);
+  if (!/^[\x21-\x7e]{1,200}$/.test(user)) return undefined;
+  const listed = Object.values(people).find((person) => person.ids !== undefined && Object.hasOwn(person.ids, everyone.from) && person.ids[everyone.from] === user);
+  return listed ?? { id, name: "a signed-in member of staff", ids: { [everyone.from]: user }, signedInFrom: everyone.from, grants: everyone.grants };
 }
 
 export async function loadPeople(file: string): Promise<People> {

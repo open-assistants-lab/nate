@@ -20,6 +20,10 @@ export interface CompiledAction {
   id: string;
   /** Tool name given to the model: `<system>_<action>`. */
   toolName: string;
+  /** `code`: written by the engineer in the assistant's tools folder, not a business system's operation. */
+  kind?: "code";
+  /** Only the assistant's own code may use it. The model is never offered it. */
+  hidden?: true;
   system: string;
   description: string;
   effect: Effect;
@@ -44,6 +48,10 @@ export interface CompiledAction {
     fields?: string[];
     /** The engineer has confirmed the business system itself limits the reply to `scopeParam`. */
     systemChecksScope?: boolean;
+    /** Top-level fields of a 400 or 422 reply that explain how to correct the request. Nothing else of an error is shown. */
+    explain?: string[];
+    /** Largest reply accepted, in bytes. Default 1 MB. */
+    maxBytes?: number;
     /** Writes only. The reply field that must hold this value before a 2xx reply counts as a confirmed change. */
     success?: { field: string; equals: string | number | boolean };
     /** Lists only. The reply field whose value proves the reply holds every row. Absent: coverage is unknown. `countsRows`: the field counts every row there is. */
@@ -89,10 +97,22 @@ export interface Person {
   telegram?: string;
   /** This person's id in each business system that needs to know who is asking. */
   ids?: Record<string, string>;
+  /** Set for someone known only through the host application's sign-in. */
+  signedInFrom?: string;
   grants: Grant[];
 }
 
-export type People = Record<string, Person>;
+/** Everyone a host application has signed in, without listing them. Only for systems that check each person themselves. */
+export interface SignedIn {
+  /** Which id the application's token carries: the same key as `SystemPerson.id`. */
+  from: string;
+  grants: Grant[];
+}
+
+/** Not a string key, so no person id can ever reach it. */
+export const SIGNED_IN = Symbol.for("nate.signedIn");
+
+export type People = Record<string, Person> & { [SIGNED_IN]?: SignedIn };
 
 export type Decision =
   | { decision: "allow" | "confirm"; scopes: string[] | "*"; fields?: string[]; actAs?: string }
@@ -101,7 +121,7 @@ export type Decision =
 export type ActionResult =
   | { status: "ok"; data: unknown }
   | { status: "denied"; reason: string }
-  | { status: "failed"; reason: string; httpStatus?: number }
+  | { status: "failed"; reason: string; httpStatus?: number; explain?: Record<string, unknown> }
   /** A change was sent, but its effect is not known. Never retry it automatically. */
   | { status: "unknown"; reason: string; receipt: string };
 

@@ -86,6 +86,8 @@ const ResponseSchema = z.strictObject({
   scopeField: NonEmpty.optional(),
   systemChecksScope: z.boolean().optional(),
   fields: z.array(NonEmpty).optional(),
+  explain: z.array(NonEmpty).optional(),
+  maxBytes: z.int().min(1024).max(32 * 1024 * 1024).optional(),
   success: z.strictObject({ field: NonEmpty, equals: z.union([z.string(), z.number(), z.boolean()]) }).optional(),
   complete: z.union([
     z.strictObject({ field: NonEmpty, equals: z.union([z.string(), z.number(), z.boolean(), z.null()]) }),
@@ -99,6 +101,8 @@ export const SystemActionSchema = z.strictObject({
   allowReadViaPost: z.boolean().optional(),
   description: NonEmpty.optional(),
   inputs: z.array(NonEmpty).optional(),
+  /** The name the model and the business's own screens see. Default: `<system>_<action>`. */
+  tool: IdSchema.optional(),
   scopeParam: NonEmpty.optional(),
   response: ResponseSchema.optional()
 });
@@ -129,6 +133,10 @@ export const AssistantFileSchema = z.strictObject({
   name: NonEmpty,
   purpose: NonEmpty,
   actions: z.array(ActionRefSchema),
+  /** The engineer's own tools: files in this assistant's tools folder, without the extension. */
+  tools: z.array(IdSchema).optional(),
+  /** Actions those tools may use and the model may not. */
+  toolActions: z.array(ActionRefSchema).optional(),
   /** Fixed, because the business's website or proxy points at it. */
   port: z.int().min(1024).max(65535).refine((port) => !BLOCKED_PORTS.has(port), "is a port that browsers and Node refuse to call; choose another, such as 4180").optional(),
   channels: z.strictObject({

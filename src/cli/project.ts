@@ -2,6 +2,7 @@ import { stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { findProjectRoot, loadPeopleFile, ProjectError } from "../core/index.ts";
 import { readProjectEnv } from "../server/local.ts";
+import { personFor } from "../runtime/people.ts";
 import type { Args, Context } from "./command.ts";
 
 /** The project named by --project, or the nearest folder above the current one that has nate.yaml. */
@@ -26,7 +27,7 @@ export async function environmentFor(root: string, ctx: Context): Promise<Record
 /** Refuses a person who is not in people.yaml, before anything is started on their behalf. */
 export async function requirePerson(root: string, id: string): Promise<void> {
   const people = await loadPeopleFile(root);
-  if (!Object.hasOwn(people, id)) {
+  if (personFor(people, id) === undefined) {
     throw new ProjectError(`There is no person named ${id} in people.yaml.`, {
       file: join(root, "people.yaml"),
       hint: `Add them first: nate person ${id} --name <name>.`,

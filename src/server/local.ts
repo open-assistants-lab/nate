@@ -110,6 +110,12 @@ export async function startApp(opts: {
   return { url, assistant: opts.assistant, secret, dataDir: opts.dataDir, logs: server.output, stop };
 }
 
+/** `maria` is listed in people.yaml. `hub:123` is whoever the host application calls 123. */
+export function tokenSubject(person: string): { person: string; from?: string } {
+  const colon = person.indexOf(":");
+  return colon < 1 ? { person } : { from: person.slice(0, colon), person: person.slice(colon + 1) };
+}
+
 export interface Reply {
   status: "completed" | "awaiting-confirmation" | "failed";
   text: string;
@@ -127,7 +133,7 @@ export class Conversation {
   constructor(app: Pick<RunningApp, "url" | "assistant" | "secret">, person: string) {
     this.#client = new Client({
       baseUrl: app.url,
-      headers: () => ({ authorization: `Bearer ${mintWebToken({ person, assistant: app.assistant, secret: app.secret })}` }),
+      headers: () => ({ authorization: `Bearer ${mintWebToken({ ...tokenSubject(person), assistant: app.assistant, secret: app.secret })}` }),
     });
   }
 

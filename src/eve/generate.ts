@@ -76,13 +76,18 @@ export async function generateEveApp(project: Project, assistantId: string, dir:
 
   await put("package.json", JSON.stringify({ name: `nate-${assistantId.replaceAll("_", "-")}`, private: true, type: "module", engines: { node: ">=24" }, dependencies: APP_DEPENDENCIES }, null, 2) + "\n");
   await put("tsconfig.json", JSON.stringify({ compilerOptions: { target: "ES2022", module: "esnext", moduleResolution: "bundler", types: ["node"], strict: true, skipLibCheck: true, noEmit: true, allowJs: true, allowImportingTsExtensions: true }, include: ["agent/**/*"] }, null, 2) + "\n");
-  await put(`agent/lib/config${ext}`, `${note}export const config${ext === ".ts" ? `: import("./runtime/index.ts").CompiledAssistant` : ""} = ${JSON.stringify(config, null, 2)};\n`);
+  await put(`agent/lib/model${ext}`, `${note}${modelSource(project.nate.model)}\n\nexport { model };\n`);
+  const own = assistant.file.tools ?? [];
+  if (own.length > 0) await mkdir(join(agent, "lib/own"), { recursive: true });
+  for (const [name, text] of Object.entries(assistant.toolFiles ?? {})) await put(`agent/lib/own/${name}`, text);
+  await put(`agent/lib/config${ext}`, `${note}import { withTools } from "./eve/app-support${ext}";\nimport { model } from "./model${ext}";\n${own.map((name, i) => `import tool${i} from "./own/${name}.ts";\n`).join("")}\nexport const config = withTools(${JSON.stringify(config, null, 2)}, { ${own.map((name, i) => `${JSON.stringify(`own.${name}`)}: tool${i}`).join(", ")} }, model);\n`);
   await put("agent/instructions.md", instructions(config, assistant.file.purpose, assistant.instructions));
-  await put(`agent/agent${ext}`, `${note}import { defineAgent } from "eve";\n${modelSource(project.nate.model)}\n\nexport default defineAgent({\n  model,\n  modelContextWindowTokens: ${project.nate.model.provider === "anthropic" ? "200_000" : "64_000"},\n  // Business actions only: no shell, files or web.\n  defaultTools: false,\n});\n`);
+  await put(`agent/agent${ext}`, `${note}import { defineAgent } from "eve";\nimport { model } from "./lib/model${ext}";\n\nexport default defineAgent({\n  model,\n  modelContextWindowTokens: ${project.nate.model.provider === "anthropic" ? "200_000" : "64_000"},\n  // Business actions only: no shell, files or web.\n  defaultTools: false,\n});\n`);
   await put(`agent/channels/eve${ext}`, `${imports("nateWebChannel")}\nexport default nateWebChannel(config);\n`);
   const telegram = assistant.file.channels.telegram;
   if (telegram) await put(`agent/channels/telegram${ext}`, `${imports("nateTelegramChannel")}\nexport default nateTelegramChannel(config, ${JSON.stringify(telegram.botUsername)});\n`);
   for (const action of config.actions) {
+    if (action.hidden) continue;
     await put(`agent/tools/${action.toolName}${ext}`, `${imports("nateTool")}\nexport default nateTool(config, ${JSON.stringify(action.id)});\n`);
   }
   if (opts.admin) {

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { decide, requestedScopes } from "./decide.ts";
 import { callAction, requestIdentity, requestProblem, type CallOutcome } from "./http.ts";
 import { NOT_FOUND, filterResponse, valueAt } from "./filter.ts";
+import { personFor } from "./people.ts";
 import { inputHash, openUnknowns, type ReceiptLog } from "./receipts.ts";
 import type { ActionResult, CompiledAction, CompiledAssistant, Decision, People, Receipt } from "./types.ts";
 
@@ -21,9 +22,19 @@ export interface GuardOptions {
   env: Record<string, string | undefined>;
   now?: () => Date;
   timeoutMs?: number;
+  /** The engineer's own tools, by action id. */
+  code?: Record<string, CodeTool>;
   /** Decide and record as usual, but never send a write. For `nate test`. */
   testRun?: boolean;
 }
+
+/** What the engineer's code is given. Every business call goes back through the guard, as the same person. */
+export interface CodeContext {
+  person: { id: string; name: string; ids: Record<string, string> };
+  call(action: string, input: unknown): Promise<ActionResult>;
+}
+
+export type CodeTool = (input: unknown, ctx: CodeContext) => Promise<unknown>;
 
 export interface RunRequest {
   personId: string | undefined;
@@ -68,7 +79,7 @@ export function createGuard(opts: GuardOptions): Guard {
     } catch {
       return { decision: "deny", reason: ACCESS_UNREADABLE };
     }
-    const person = personId !== undefined && Object.hasOwn(people, personId) ? people[personId] : undefined;
+    const person = personFor(people, personId);
     return decide(person, actionNamed(actionId), input);
   }
 
@@ -100,7 +111,7 @@ export function createGuard(opts: GuardOptions): Guard {
     return { status: "denied", reason };
   }
 
-  return {
+  const guard: Guard = {
     async decide(personId, actionId, input) {
       const decision = await evaluate(personId, actionId, input);
       const action = actionNamed(actionId);
@@ -135,20 +146,41 @@ export function createGuard(opts: GuardOptions): Guard {
       });
     },
   };
+  return guard;
 
   async function runRead(request: RunRequest, action: CompiledAction | undefined): Promise<ActionResult> {
     const decision = await evaluate(request.personId, request.actionId, request.input);
     if (action === undefined || decision.decision === "deny") {
       return denyWith(request, action, decision.decision === "deny" ? decision.reason : "Unknown action.");
     }
-    const outcome = await callAction(action, request.input, env, { timeoutMs: opts.timeoutMs, actAs: decision.actAs });
-    const settled = settle(action, outcome, decision, false, receiptId(request.session, request.call, request.actionId));
+    const settled = action.kind === "code"
+      ? await runCode(request, action)
+      : settle(action, await callAction(action, request.input, env, { timeoutMs: opts.timeoutMs, actAs: decision.actAs }), decision, false, receiptId(request.session, request.call, request.actionId));
     try {
       await receipts.append(receiptFor(request, action, "settled", settledFields(decision, settled)));
     } catch {
       return { status: "failed", reason: "The result could not be recorded, so it is withheld. Check the receipts file." };
     }
     return settled.result;
+  }
+
+  async function runCode(request: RunRequest, action: CompiledAction): Promise<Settled> {
+    const tool = opts.code?.[action.id];
+    let calls = 0;
+    try {
+      const person = personFor(await opts.loadPeople(), request.personId);
+      if (tool === undefined || person === undefined) return failed(`${action.id} is not available.`);
+      const data = await tool(request.input, {
+        person: { id: person.id, name: person.name, ids: { ...person.ids } },
+        // A change made by code cannot ask anyone, so it needs a direct grant. The guard refuses it otherwise.
+        call: (actionId, input) => guard.run({ personId: request.personId, actionId, input, session: request.session, call: `${request.call}/${++calls}`, confirmed: false }),
+      });
+      return { outcome: "ok", result: { status: "ok", data } };
+    } catch (error) {
+      // The message can hold business data or a secret. It goes to the server log, never to the model.
+      console.error(`[nate] ${action.id} stopped with an error`, error);
+      return failed(`${action.id} stopped with an error.`);
+    }
   }
 
   async function runWrite(request: RunRequest, action: CompiledAction): Promise<ActionResult> {
@@ -238,7 +270,11 @@ function settle(action: CompiledAction, outcome: CallOutcome, decision: Allowed,
   // The same words as for a record outside their scope, so neither reveals what exists.
   if (!isWrite && status === 404 && decision.scopes !== "*") return failed(NOT_FOUND);
   if (status === 403 && action.person !== undefined) return failed(`${action.system} does not allow this person to do that. Its own administrator decides that.`, status);
-  if (!succeeded) return failed(`${action.id} returned HTTP ${status}.`, status);
+  if (!succeeded) {
+    const settled = failed(`${action.id} returned HTTP ${status}.`, status);
+    const explain = status === 400 || status === 422 ? explanation(action, body) : undefined;
+    return explain === undefined ? settled : { ...settled, result: { ...settled.result, explain } as ActionResult };
+  }
   if (notJson) return failed(`${action.id} returned a reply that is not JSON.`, status);
 
   let confirmed = false;
@@ -263,6 +299,15 @@ function settle(action: CompiledAction, outcome: CallOutcome, decision: Allowed,
     return failed(filtered.reason);
   }
   return { outcome: "ok", result: { status: "ok", data: filtered.data } };
+}
+
+const MAX_EXPLANATION = 4000;
+
+/** The named fields of a refusal, when small enough to be an explanation and not a dump of data. */
+function explanation(action: CompiledAction, body: unknown): Record<string, unknown> | undefined {
+  if (action.response.explain === undefined || typeof body !== "object" || body === null || Array.isArray(body)) return undefined;
+  const named = Object.fromEntries(action.response.explain.filter((field) => Object.hasOwn(body, field)).map((field) => [field, (body as Record<string, unknown>)[field]]));
+  return Object.keys(named).length === 0 || JSON.stringify(named).length > MAX_EXPLANATION ? undefined : named;
 }
 
 const OUTCOME_FLAGS = ["success", "ok", "saved", "accepted", "updated", "created", "applied", "done"];

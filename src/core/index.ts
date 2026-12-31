@@ -1,6 +1,8 @@
 export {
   accessMatrix,
   addPerson,
+  addSignedIn,
+  EVERYONE,
   allow,
   type AccessRow,
   type AddPersonOptions,

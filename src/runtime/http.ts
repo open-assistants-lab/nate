@@ -93,10 +93,10 @@ export async function callAction(
 
   let text: string;
   try {
-    text = await readBounded(response);
+    text = await readBounded(response, action.response.maxBytes ?? MAX_RESPONSE_BYTES);
   } catch (error) {
     const reason = error instanceof ResponseTooLarge
-      ? `The reply to ${action.id} was larger than 1 MB. The change may or may not have happened.`
+      ? `The reply to ${action.id} was larger than allowed (see response.maxBytes). The change may or may not have happened.`
       : `The reply to ${action.id} did not finish. The change may or may not have happened.`;
     return { kind: "uncertain", reason };
   }
@@ -234,7 +234,7 @@ function queryPairs(action: CompiledAction, values: Record<string, unknown>): st
 
 class ResponseTooLarge extends Error {}
 
-async function readBounded(response: Response): Promise<string> {
+async function readBounded(response: Response, limit: number): Promise<string> {
   const reader = response.body?.getReader();
   if (reader === undefined) return "";
   const chunks: Uint8Array[] = [];
@@ -243,7 +243,7 @@ async function readBounded(response: Response): Promise<string> {
     const { done, value } = await reader.read();
     if (done) break;
     total += value.byteLength;
-    if (total > MAX_RESPONSE_BYTES) {
+    if (total > limit) {
       await reader.cancel().catch(() => undefined);
       throw new ResponseTooLarge();
     }

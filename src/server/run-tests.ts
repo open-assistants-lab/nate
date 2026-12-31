@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { loadPeopleFile, loadProject, ProjectError, type TestCase } from "../core/index.ts";
-import { ReceiptLog, type Receipt } from "../runtime/index.ts";
+import { ReceiptLog, personFor, type Receipt } from "../runtime/index.ts";
 import { Conversation, type RunningApp } from "./local.ts";
 
 export interface CaseResult {
@@ -39,7 +39,7 @@ export async function runTests(opts: { root: string; assistant: string; app: Run
 
   const cases: CaseResult[] = [];
   for (const test of assistant.tests) {
-    cases.push(await runCase(test, opts.app, receipts, Object.hasOwn(people, test.as)));
+    cases.push(await runCase(test, opts.app, receipts, personFor(people, test.as) !== undefined));
   }
   const passed = cases.filter((item) => item.ok).length;
   return { passed, failed: cases.length - passed, cases };

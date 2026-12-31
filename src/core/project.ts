@@ -27,6 +27,8 @@ export interface LoadedAssistant {
   file: AssistantFile;
   instructions: string;
   tests: TestCase[];
+  /** Name and text of every file in the tools folder, when the assistant has tools. */
+  toolFiles?: Record<string, string>;
 }
 
 export interface Project {
@@ -95,10 +97,26 @@ export async function loadProject(root: string, options: { requirePeople?: boole
     const file = await parseYamlFile(join(dir, "assistant.yaml"), AssistantFileSchema);
     const instructions = await readRequiredText(join(dir, "instructions.md"));
     const tests = (await parseYamlFile(join(dir, "tests.yaml"), TestsFileSchema)).tests;
-    assistants[name] = { file, instructions, tests };
+    const toolFiles = await readToolFiles(dir, file);
+    assistants[name] = { file, instructions, tests, ...(toolFiles === undefined ? {} : { toolFiles }) };
   }
 
   return { root: projectRoot, nate, systems, assistants };
+}
+
+async function readToolFiles(dir: string, file: AssistantFile): Promise<Record<string, string> | undefined> {
+  if (file.tools === undefined || file.tools.length === 0) return undefined;
+  const folder = join(dir, "tools");
+  const files: Record<string, string> = {};
+  for (const entry of (await readdir(folder, { withFileTypes: true }).catch(() => [])).sort((a, b) => (a.name < b.name ? -1 : 1))) {
+    if (entry.isFile() && /^[a-zA-Z0-9_.-]+\.ts$/.test(entry.name) && !entry.name.endsWith(".test.ts")) files[entry.name] = await readRequiredText(join(folder, entry.name));
+  }
+  for (const name of file.tools) {
+    if (files[`${name}.ts`] === undefined) {
+      throw new ProjectError(`The tool ${name} has no file.`, { file: join(folder, `${name}.ts`), hint: "Create it with: export default { description, inputs, run }. See docs/guides/own-tools.md." });
+    }
+  }
+  return files;
 }
 
 /**
@@ -117,7 +135,9 @@ export function compileAssistant(project: Project, id: string): CompiledAssistan
 
   const actions: CompiledAction[] = [];
   const toolOwners = new Map<string, string>();
-  for (const ref of assistant.file.actions) {
+  const hidden = new Set(assistant.file.toolActions);
+  for (const ref of assistant.file.actions) hidden.delete(ref);
+  for (const ref of [...assistant.file.actions, ...hidden]) {
     const dot = ref.indexOf(".");
     const systemId = ref.slice(0, dot);
     const actionName = ref.slice(dot + 1);
@@ -146,7 +166,15 @@ export function compileAssistant(project: Project, id: string): CompiledAssistan
       });
     }
     toolOwners.set(compiled.toolName, ref);
-    actions.push(compiled);
+    actions.push(hidden.has(ref) ? { ...compiled, hidden: true } : compiled);
+  }
+  for (const name of assistant.file.tools ?? []) {
+    if (toolOwners.has(name)) {
+      throw new ProjectError(`${assistantFile}: the tool ${name} has the same name as ${toolOwners.get(name)}.`, { file: join(project.root, assistantFile), hint: "Rename one of them." });
+    }
+    toolOwners.set(name, `own.${name}`);
+    // Its description and inputs come from the file itself when the app starts.
+    actions.push({ id: `own.${name}`, toolName: name, kind: "code", system: "own", description: "", effect: "read", method: "GET", path: "", baseUrl: "", auth: { type: "none" }, params: [], response: {} });
   }
 
   checkWriteOwners(project, id, actions);
@@ -160,6 +188,7 @@ export function compileAssistant(project: Project, id: string): CompiledAssistan
       purpose: assistant.file.purpose,
       channels: assistant.file.channels,
       instructions: assistant.instructions,
+      ...(assistant.toolFiles === undefined ? {} : { tools: assistant.toolFiles }),
       actions
     }))
     .digest("hex")
@@ -190,7 +219,7 @@ function checkWriteOwners(project: Project, id: string, actions: CompiledAction[
   }
   for (const [other, assistant] of Object.entries(project.assistants)) {
     if (other === id) continue;
-    for (const ref of assistant.file.actions) {
+    for (const ref of [...assistant.file.actions, ...(assistant.file.toolActions ?? [])]) {
       const [systemId = "", name = ""] = ref.split(".");
       const system = project.systems[systemId];
       const definition = system?.file.actions[name];
@@ -268,7 +297,7 @@ function compileAction(
 
   return {
     id: `${systemId}.${actionName}`,
-    toolName: `${systemId}_${actionName}`,
+    toolName: definition.tool ?? `${systemId}_${actionName}`,
     system: systemId,
     description: definition.description ?? (operation.summary || `${operation.method} ${operation.path}`),
     effect: definition.effect,

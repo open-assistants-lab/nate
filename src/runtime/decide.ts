@@ -13,6 +13,11 @@ export function decide(person: Person | undefined, action: CompiledAction | unde
   const grants = person.grants.filter((grant) => grant.action === action.id);
   if (grants.length === 0) return deny(`${person.id} has no grant for ${action.id}.`);
 
+  // Their access here is the same for everyone, so the system itself must be the one that tells them apart.
+  if (person.signedInFrom !== undefined && action.kind !== "code" && action.person?.id !== person.signedInFrom) {
+    return deny(`${action.system} does not check who is asking, so ${action.id} is only for people listed in people.yaml.`);
+  }
+
   if (!isPlainObject(input)) return deny(`Input for ${action.id} must be an object of named values.`);
   const validate = validatorFor(action);
   if (!validate(input)) return deny(describeInputErrors(action, validate.errors ?? []));

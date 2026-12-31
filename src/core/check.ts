@@ -1,8 +1,8 @@
 import { stat } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { decide } from "../runtime/decide.ts";
-import { loadPeople } from "../runtime/people.ts";
-import type { CompiledAction, Grant, JsonSchema, People, Person } from "../runtime/types.ts";
+import { loadPeople, personFor, signedInId } from "../runtime/people.ts";
+import { SIGNED_IN, type CompiledAction, type Grant, type JsonSchema, type People, type Person } from "../runtime/types.ts";
 import { systemDefinition } from "./access.ts";
 import { ProjectError } from "./errors.ts";
 import { modelApiKeyEnv } from "./formats.ts";
@@ -38,7 +38,10 @@ export async function checkProject(root: string, env: Record<string, string | un
     const compiled = compileAssistants(root, project, findings);
     checkSecrets(project, env, findings);
     checkActions(project, people, findings);
-    if (people !== undefined) checkPeople(project, people, compiled, findings);
+    if (people !== undefined) {
+      checkPeople(project, people, compiled, findings);
+      checkSignedIn(project, people, compiled, findings);
+    }
   }
   return { ok: !findings.some((finding) => finding.level === "error"), findings };
 }
@@ -67,7 +70,7 @@ function compileAssistants(root: string, project: Project, findings: Finding[]):
   const compiled = new Map<string, CompiledAction>();
   for (const [id, assistant] of Object.entries(project.assistants)) {
     const where = `assistants/${id}/assistant.yaml`;
-    if (assistant.file.actions.length === 0) {
+    if (assistant.file.actions.length === 0 && (assistant.file.tools ?? []).length === 0) {
       findings.push({
         level: "error",
         where,
@@ -121,6 +124,7 @@ function checkActions(project: Project, people: People | undefined, findings: Fi
   for (const person of Object.values(people ?? {})) {
     for (const grant of person.grants) granted.add(grant.action);
   }
+  for (const grant of people?.[SIGNED_IN]?.grants ?? []) granted.add(grant.action);
   for (const [systemId, system] of Object.entries(project.systems)) {
     if (system.file.privateNetwork === true) {
       findings.push({
@@ -191,6 +195,20 @@ function checkPeople(project: Project, people: People, compiled: Map<string, Com
       checkGrant(project, person, grant, `people.yaml: people.${personId}.grants[${index}]`, compiled, findings);
     });
   }
+}
+
+/** The same checks for everyone the host application signs in, tried as one made-up person. */
+function checkSignedIn(project: Project, people: People, compiled: Map<string, CompiledAction>, findings: Finding[]): void {
+  const everyone = people[SIGNED_IN];
+  if (everyone === undefined) return;
+  const sample = personFor(people, signedInId(everyone.from, "sample-person"))!;
+  findings.push({
+    level: "warning",
+    where: "people.yaml: signedIn",
+    message: `anyone the host application signs in as ${everyone.from} may use ${everyone.grants.length} action(s) here.`,
+    hint: "Keep this only if that application checks each person itself on every request.",
+  });
+  everyone.grants.forEach((grant, index) => checkGrant(project, { ...sample, id: "signed-in" }, grant, `people.yaml: signedIn.grants[${index}]`, compiled, findings));
 }
 
 function checkGrant(
