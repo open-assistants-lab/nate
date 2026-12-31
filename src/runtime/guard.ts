@@ -222,7 +222,7 @@ function settledFields(decision: Allowed, settled: Settled): Partial<Receipt> {
 function settle(action: CompiledAction, outcome: CallOutcome, decision: Allowed, isWrite: boolean, id: string): Settled {
   if (outcome.kind === "not_sent") return failed(outcome.reason);
   if (outcome.kind === "uncertain") {
-    return isWrite ? unknownResult(outcome.reason, id) : failed(`${action.id} did not get a complete reply. Nothing was changed; it is safe to ask again.`);
+    return isWrite ? unknownResult(outcome.reason, id) : failed(`${action.id} did not get a complete reply.${action.method === "GET" ? " Nothing was changed; it is safe to ask again." : ""}`);
   }
 
   const { status, body } = outcome;
@@ -247,7 +247,7 @@ function settle(action: CompiledAction, outcome: CallOutcome, decision: Allowed,
     if (success !== undefined) {
       const said = valueAt(body, success.field);
       // No answer is not a refusal. Calling it failed would let the same change be made twice.
-      if (said === undefined) return unknownResult(`${action.id} was answered, but the reply does not say whether the change was made.`, id);
+      if (said === undefined || typeof said !== typeof success.equals) return unknownResult(`${action.id} was answered, but the reply does not say whether the change was made.`, id);
       if (said !== success.equals) {
         return failed(`${action.id} was answered, but the business system did not confirm it.`);
       }
@@ -265,11 +265,15 @@ function settle(action: CompiledAction, outcome: CallOutcome, decision: Allowed,
   return { outcome: "ok", result: { status: "ok", data: filtered.data } };
 }
 
+const OUTCOME_FLAGS = ["success", "ok", "saved", "accepted", "updated", "created", "applied", "done"];
+
 /** A reply that says it failed, for a change with no `response.success` to say otherwise. */
 function reportsError(body: unknown): boolean {
   if (typeof body !== "object" || body === null || Array.isArray(body)) return false;
   const reply = body as Record<string, unknown>;
-  if (reply.success === false || reply.ok === false) return true;
+  if (OUTCOME_FLAGS.some((key) => reply[key] === false || reply[key] === "false")) return true;
+  if (reply.refused === true || reply.rejected === true) return true;
+  if ([reply.status, reply.state].some((word) => typeof word === "string" && /^(error|failed|failure|rejected|refused|declined|denied|pending|queued)$/i.test(word))) return true;
   return hasContent(reply.error) || hasContent(reply.errors);
 }
 

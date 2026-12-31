@@ -43,18 +43,18 @@ export function filterResponse(
   // Rows outside the person's access are left out without a trace, by us or by the system. The reader must know
   // that can happen, or an absent row would be read as "there is none". Said every time, so it reveals nothing.
   const cut = action.person !== undefined || (scopes !== "*" && action.scopeParam === undefined);
-  return { ok: true, data: { items: kept, coverage: coverageOf(body, rows.length, action.response.complete), ...(cut ? { shows: ONLY_VISIBLE } : {}) } };
+  return { ok: true, data: { items: kept, coverage: coverageOf(body, scopes === "*" ? rows.length : undefined, action.response.complete), ...(cut ? { shows: ONLY_VISIBLE } : {}) } };
 }
 
 /**
  * Whether the reply says it holds every row. Only that answer leaves the filter: never the field,
  * its value, a cursor or a total, since those can show what other scopes hold.
  */
-function coverageOf(body: unknown, received: number, complete: CompiledAction["response"]["complete"]): Coverage {
+function coverageOf(body: unknown, received: number | undefined, complete: CompiledAction["response"]["complete"]): Coverage {
   if (complete === undefined) return "unknown";
   const value = valueAt(body, complete.field);
   if (value === undefined) return "unknown";
-  if ("countsRows" in complete) return typeof value !== "number" ? "unknown" : value === received ? "complete" : "incomplete";
+  if ("countsRows" in complete) return typeof value !== "number" || received === undefined ? "unknown" : value === received ? "complete" : "incomplete";
   return value === complete.equals ? "complete" : "incomplete";
 }
 

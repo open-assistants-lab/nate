@@ -121,3 +121,25 @@ test("a confirmation field that is missing leaves the change unknown, so it is n
   assert.equal((await s.run({})).status, "denied");
   assert.equal(s.seen.length, 2);
 });
+
+test("common ways of saying no are not taken for yes, and ordinary false values are not taken for no", async (t) => {
+  const outcome = async (reply: object, success?: object) => {
+    const s = await setup(t, { effect: "write", method: "POST", response: success === undefined ? {} : { success: success as { field: string; equals: boolean } } }, { mode: "direct" }, json(reply));
+    return (await s.run({})).status;
+  };
+  for (const no of [{ saved: false }, { accepted: false }, { success: "false" }, { status: "rejected" }, { state: "FAILED" }, { refused: true }]) assert.equal(await outcome(no), "unknown", JSON.stringify(no));
+  for (const yes of [{ price: 5, taxable: false }, { status: "active" }, { id: 1 }]) assert.equal(await outcome(yes), "ok", JSON.stringify(yes));
+  // "true" is not the configured true, but it is not a refusal either, so the change must not be made twice.
+  assert.equal(await outcome({ saved: "true" }, { field: "saved", equals: true }), "unknown");
+  assert.equal(await outcome({ saved: false }, { field: "saved", equals: true }), "failed");
+});
+
+test("a lost reply to a POST search does not promise that nothing changed", async (t) => {
+  const s = await setup(t, { method: "POST" }, {}, (res) => void res.req.socket.destroy());
+  assert.doesNotMatch(JSON.stringify(await s.run({})), /Nothing was changed|safe to ask/);
+});
+
+test("a total that may count other scopes proves nothing about a scoped list", async (t) => {
+  const s = await setup(t, { params: [p("siteId", "query", undefined, true)], scopeParam: "siteId", response: { items: "rows", scopeField: "siteId", complete: { field: "total", countsRows: true } } }, { scopes: ["north"] }, json({ rows: [{ siteId: "north" }], total: 5 }));
+  assert.match(JSON.stringify(await s.run({ siteId: "north" })), /"coverage":"unknown"/);
+});

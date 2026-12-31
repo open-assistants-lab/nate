@@ -123,6 +123,10 @@ export async function connectSystem(root: string, opts: ConnectOptions): Promise
     const built = buildAction(operation, effect, opts.scopeParam);
     actions[id] = searches ? { ...built.action, allowReadViaPost: true } : built.action;
     added.push({ action: id, effect });
+    if (searches) {
+      const flags = operation.params.filter((param) => param.schema.type === "boolean").map((param) => param.name);
+      warnings.push(`${id} is a POST connected as a read, so it runs without confirmation. Check that it changes nothing${flags.length === 0 ? "." : `, and look at these inputs: ${flags.join(", ")}.`}`);
+    }
     warnings.push(...operation.warnings.map((warning) => `${id}: ${warning}`));
     warnings.push(...replySettingWarnings(id, operation.responseSchema, effect, built.action.response?.items !== undefined));
     if (built.action.scopeParam !== undefined) scopedActions += 1;
