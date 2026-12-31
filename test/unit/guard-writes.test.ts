@@ -152,9 +152,9 @@ describe("guard: what a 2xx reply proves", () => {
     assert.equal(JSON.stringify(result).includes("too high"), false);
   });
 
-  it("with response.success, a reply without the field is failed as not confirmed", async (t) => {
+  it("with response.success, a reply without the field is unknown, because the system did not say", async (t) => {
     const h = await harness(t, { adjust: confirmed(), handler: respondJson(200, { siteId: "north", item: "rye", price: 3.5 }) });
-    assert.equal((await h.guard.run(writeCall())).status, "failed");
+    assert.equal((await h.guard.run(writeCall())).status, "unknown");
   });
 
   it("with response.success, a confirmed change whose details are outside scope says it was accepted", async (t) => {

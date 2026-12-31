@@ -113,3 +113,11 @@ test("an unresolved change says so, instead of asking to confirm again", async (
   const again = await s.run({}, "shop.act", false);
   assert.match(JSON.stringify(again), /unresolved/);
 });
+
+test("a confirmation field that is missing leaves the change unknown, so it is not made twice", async (t) => {
+  const s = await setup(t, { effect: "write", method: "POST", response: { success: { field: "saved", equals: true } } }, { mode: "direct" }, (res, n) => json(n === 1 ? { saved: false } : { id: 1 })(res));
+  assert.equal((await s.run({})).status, "failed", "the system said no");
+  assert.equal((await s.run({})).status, "unknown", "the system did not say");
+  assert.equal((await s.run({})).status, "denied");
+  assert.equal(s.seen.length, 2);
+});

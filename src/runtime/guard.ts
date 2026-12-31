@@ -244,7 +244,10 @@ function settle(action: CompiledAction, outcome: CallOutcome, decision: Allowed,
   if (isWrite) {
     const success = action.response.success;
     if (success !== undefined) {
-      if (valueAt(body, success.field) !== success.equals) {
+      const said = valueAt(body, success.field);
+      // No answer is not a refusal. Calling it failed would let the same change be made twice.
+      if (said === undefined) return unknownResult(`${action.id} was answered, but the reply does not say whether the change was made.`, id);
+      if (said !== success.equals) {
         return failed(`${action.id} was answered, but the business system did not confirm it.`);
       }
       confirmed = true;
