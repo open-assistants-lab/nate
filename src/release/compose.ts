@@ -28,6 +28,8 @@ export function composeText(opts: { project: string; network?: string; services:
   const services = Object.fromEntries(opts.services.map((service) => [service.assistant, {
     build: `./apps/${service.assistant}`,
     restart: "unless-stopped",
+    // One assistant used about 160 MB when measured. A fault must not take the business system down with it.
+    mem_limit: "384m",
     read_only: true,
     tmpfs: ["/tmp"],
     cap_drop: ["ALL"],

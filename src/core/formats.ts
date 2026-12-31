@@ -122,12 +122,15 @@ export const SystemFileSchema = z.strictObject({
   }
 });
 
+/** The Fetch standard's blocked ports above 1023. Nothing could reach an assistant on one of these. */
+const BLOCKED_PORTS = new Set([1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669, 6679, 6697, 10080]);
+
 export const AssistantFileSchema = z.strictObject({
   name: NonEmpty,
   purpose: NonEmpty,
   actions: z.array(ActionRefSchema),
   /** Fixed, because the business's website or proxy points at it. */
-  port: z.int().min(1024).max(65535).optional(),
+  port: z.int().min(1024).max(65535).refine((port) => !BLOCKED_PORTS.has(port), "is a port that browsers and Node refuse to call; choose another, such as 4180").optional(),
   channels: z.strictObject({
     web: z.literal(true, "web is always on; it needs a signed token. Remove this line").optional(),
     telegram: z.strictObject({

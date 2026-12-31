@@ -5,6 +5,7 @@ import { readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import YAML from "yaml";
+import { AssistantFileSchema } from "../../src/core/formats.ts";
 import { checkProject, compileAssistant, loadProject } from "../../src/core/index.ts";
 import { createRelease } from "../../src/release/releases.ts";
 import { buildPackage } from "../../src/release/package.ts";
@@ -34,6 +35,13 @@ test("a project can join the business system's network, under a name of its own,
   const compose = YAML.parse(await readFile(join((await buildPackage(root)).dir, "compose.yaml"), "utf8"));
   assert.deepEqual(compose.networks, { default: {}, business: { external: true, name: "portal_default" } });
   assert.deepEqual(compose.services.stock_checker.networks, { default: {}, business: { aliases: ["nate-stock-checker"] } });
+  assert.equal(compose.services.stock_checker.mem_limit, "384m");
   assert.match(compose.services.stock_checker.ports[0], /^127\.0\.0\.1:/);
   assert.equal(compose.services.stock_checker.environment.NATE_SHOP_BASE_URL, "${NATE_SHOP_DEPLOYED_BASE_URL:-http://app:3000}");
+});
+
+test("a port that browsers and Node refuse to call is rejected when it is chosen", () => {
+  const file = (port: number) => AssistantFileSchema.safeParse({ name: "A", purpose: "B", actions: [], port });
+  assert.equal(file(4180).success, true);
+  for (const port of [4190, 5060, 6667]) assert.match(JSON.stringify(file(port).error?.issues), /browsers and Node refuse/);
 });
