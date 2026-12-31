@@ -179,6 +179,35 @@ describe("connectSystem", () => {
     assert.equal(result.warnings.some((warning) => warning.includes("list_counts")), false);
   });
 
+  it("suggests response.success for a change whose reply has a boolean success or ok, and response.complete for a list whose reply says more follow", async (t) => {
+    const root = await emptyProject(t);
+    const specText = specWith({
+      "/lots": {
+        get: {
+          operationId: "listLots",
+          responses: { "200": { content: { "application/json": { schema: { type: "object", properties: { lots: { type: "array", items: { type: "object", properties: { lotId: { type: "string" } } } }, hasMore: { type: "boolean" } } } } } } }
+        }
+      },
+      "/pages": {
+        get: {
+          operationId: "listPages",
+          responses: { "200": { content: { "application/json": { schema: { type: "object", properties: { pages: { type: "array", items: { type: "object", properties: { pageId: { type: "string" } } } }, nextCursor: { type: ["string", "null"] } } } } } } }
+        }
+      },
+      "/orders/{orderId}/cancel": {
+        post: {
+          operationId: "cancelOrder",
+          parameters: [{ name: "orderId", in: "path", required: true, schema: { type: "string" } }],
+          responses: { "200": { content: { "application/json": { schema: { type: "object", properties: { ok: { type: "boolean" } } } } } } }
+        }
+      }
+    });
+    const result = await connectSystem(root, { id: "stock", specText, baseUrl: "https://stock.example.com", auth: bearer, writes: ["POST /orders/{orderId}/cancel"] });
+    assert.ok(result.warnings.some((warning) => warning.includes("cancel_order") && warning.includes('response.success: { field: "ok", equals: true }')));
+    assert.ok(result.warnings.some((warning) => warning.includes("list_lots") && warning.includes('response.complete: { field: "hasMore", equals: false }')));
+    assert.ok(result.warnings.some((warning) => warning.includes("list_pages") && warning.includes('response.complete: { field: "nextCursor", equals: null }')));
+  });
+
   it("refuses an id that is not a valid name and a folder that is not a project", async (t) => {
     const root = await emptyProject(t);
     await assert.rejects(connectSystem(root, { id: "Stock", specText: "{}", auth: { type: "none" } }), ProjectError);

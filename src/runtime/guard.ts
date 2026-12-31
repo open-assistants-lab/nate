@@ -1,12 +1,14 @@
 import { createHash } from "node:crypto";
 import { decide, requestedScopes } from "./decide.ts";
 import { callAction, requestIdentity, requestProblem, type CallOutcome } from "./http.ts";
-import { NOT_FOUND, filterResponse } from "./filter.ts";
+import { NOT_FOUND, filterResponse, valueAt } from "./filter.ts";
 import { inputHash, openUnknowns, type ReceiptLog } from "./receipts.ts";
 import type { ActionResult, CompiledAction, CompiledAssistant, Decision, People, Receipt } from "./types.ts";
 
 const ACCESS_UNREADABLE = "Access rules could not be read.";
+/** Only said when the reply's `response.success` field confirmed the change. */
 const WITHHELD = "The change was accepted. Its details were withheld.";
+const ANSWERED_WITHHELD = "The business system answered without an error. Its details were withheld.";
 const ALREADY_MADE = "This change was already made.";
 
 type Allowed = Extract<Decision, { decision: "allow" | "confirm" }>;
@@ -226,6 +228,9 @@ function settle(action: CompiledAction, outcome: CallOutcome, decision: Allowed,
   const { status, body } = outcome;
   const succeeded = status >= 200 && status < 300;
   const notJson = outcome.invalidJson === true;
+  if (isWrite && status === 202) {
+    return unknownResult(`${action.id} received the change, but has not finished it, so its outcome is not known yet.`, id);
+  }
   if (isWrite && (status === 408 || status >= 500 || (status >= 300 && status < 400) || (succeeded && notJson))) {
     const detail = succeeded ? "a reply that is not JSON" : `HTTP ${status}`;
     return unknownResult(`${action.id} returned ${detail}. The change may or may not have happened.`, id);
@@ -235,12 +240,40 @@ function settle(action: CompiledAction, outcome: CallOutcome, decision: Allowed,
   if (!succeeded) return failed(`${action.id} returned HTTP ${status}.`, status);
   if (notJson) return failed(`${action.id} returned a reply that is not JSON.`, status);
 
+  let confirmed = false;
+  if (isWrite) {
+    const success = action.response.success;
+    if (success !== undefined) {
+      if (valueAt(body, success.field) !== success.equals) {
+        return failed(`${action.id} was answered, but the business system did not confirm it.`);
+      }
+      confirmed = true;
+    } else if (reportsError(body)) {
+      return unknownResult(`${action.id} answered, but its reply reports an error, so Nate cannot tell whether the change was made. Set response.success to the reply field that confirms it.`, id);
+    }
+  }
+
   const filtered = filterResponse(action, body, decision.scopes, decision.fields);
   if (!filtered.ok) {
-    if (isWrite) return { outcome: "ok", result: { status: "ok", data: { note: WITHHELD } } };
+    if (isWrite) return { outcome: "ok", result: { status: "ok", data: { note: confirmed ? WITHHELD : ANSWERED_WITHHELD } } };
     return failed(filtered.reason);
   }
   return { outcome: "ok", result: { status: "ok", data: filtered.data } };
+}
+
+/** A reply that says it failed, for a change with no `response.success` to say otherwise. */
+function reportsError(body: unknown): boolean {
+  if (typeof body !== "object" || body === null || Array.isArray(body)) return false;
+  const reply = body as Record<string, unknown>;
+  if (reply.success === false || reply.ok === false) return true;
+  return hasContent(reply.error) || hasContent(reply.errors);
+}
+
+function hasContent(value: unknown): boolean {
+  if (value === undefined || value === null || value === false || value === "") return false;
+  if (Array.isArray(value)) return value.length > 0;
+  if (typeof value === "object") return Object.keys(value).length > 0;
+  return true;
 }
 
 function failed(reason: string, httpStatus?: number): Settled {

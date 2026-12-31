@@ -235,3 +235,46 @@ describe("checkProject", () => {
     assert.ok(warnings(result.findings).some((item) => /nobody may use stock\.set_price/.test(item.message)));
   });
 });
+
+describe("checkProject: reply settings", () => {
+  const SETTLED_SYSTEM = [
+    "description: Stock counts and prices",
+    "spec: stock.openapi.json",
+    "baseUrl: https://stock.example.com",
+    "auth: { type: bearer, env: STOCK_API_TOKEN }",
+    "actions:",
+    "  list_counts:",
+    "    operation: listCounts",
+    "    effect: read",
+    "    scopeParam: siteId",
+    "    response: { items: items, scopeField: siteId, fields: [siteId, count], complete: { field: total, equals: 3 } }",
+    "  set_price:",
+    "    operation: setPrice",
+    "    effect: write",
+    "    scopeParam: siteId",
+    "    response: { scopeField: siteId, fields: [siteId, price], success: { field: siteId, equals: north } }",
+    "",
+  ].join("\n");
+
+  it("warns for each change with no response.success, and says how to confirm it", async (t) => {
+    const root = await projectWith(t, { tests: TESTED });
+    const result = await checkProject(root, ENV);
+    const finding = warnings(result.findings).find((item) => item.where === "systems/stock.yaml: actions.set_price");
+    assert.match(finding?.message ?? "", /stock\.set_price.*response\.success/);
+    assert.match(finding?.hint ?? "", /response\.success/);
+  });
+
+  it("warns for each list read with no response.complete, and says how to prove it holds everything", async (t) => {
+    const root = await projectWith(t, { tests: TESTED });
+    const result = await checkProject(root, ENV);
+    const finding = warnings(result.findings).find((item) => item.where === "systems/stock.yaml: actions.list_counts");
+    assert.match(finding?.message ?? "", /stock\.list_counts.*response\.complete/);
+    assert.match(finding?.hint ?? "", /response\.complete/);
+  });
+
+  it("does not warn about reply settings once both are present", async (t) => {
+    const root = await projectWith(t, { tests: TESTED, system: SETTLED_SYSTEM });
+    const result = await checkProject(root, ENV);
+    assert.deepEqual(warnings(result.findings).filter((item) => /response\.(success|complete)/.test(item.message)), []);
+  });
+});

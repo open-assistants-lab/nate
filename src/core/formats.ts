@@ -83,7 +83,9 @@ const ResponseSchema = z.strictObject({
   items: z.string().optional(),
   scopeField: NonEmpty.optional(),
   systemChecksScope: z.boolean().optional(),
-  fields: z.array(NonEmpty).optional()
+  fields: z.array(NonEmpty).optional(),
+  success: z.strictObject({ field: NonEmpty, equals: z.union([z.string(), z.number(), z.boolean()]) }).optional(),
+  complete: z.strictObject({ field: NonEmpty, equals: z.union([z.string(), z.number(), z.boolean(), z.null()]) }).optional()
 });
 
 export const SystemActionSchema = z.strictObject({

@@ -40,6 +40,10 @@ export interface CompiledAction {
     fields?: string[];
     /** The engineer has confirmed the business system itself limits the reply to `scopeParam`. */
     systemChecksScope?: boolean;
+    /** Writes only. The reply field that must hold this value before a 2xx reply counts as a confirmed change. */
+    success?: { field: string; equals: string | number | boolean };
+    /** Lists only. The reply field whose value proves the reply holds every row. Absent: coverage is unknown. */
+    complete?: { field: string; equals: string | number | boolean | null };
   };
 }
 

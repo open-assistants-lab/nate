@@ -110,6 +110,7 @@ export async function connectSystem(root: string, opts: ConnectOptions): Promise
     actions[id] = built.action;
     added.push({ action: id, effect });
     warnings.push(...operation.warnings.map((warning) => `${id}: ${warning}`));
+    warnings.push(...replySettingWarnings(id, operation.responseSchema, effect, built.action.response?.items !== undefined));
     if (built.action.scopeParam !== undefined) scopedActions += 1;
     if (!isWrite && built.action.scopeParam !== undefined && built.action.response?.scopeField === undefined) {
       warnings.push(`${id}: the reply has no ${built.action.scopeParam} to check, so people limited to a scope get nothing. Set response.scopeField, or response.systemChecksScope: true if the business system limits the reply itself.`);
@@ -186,6 +187,38 @@ function buildAction(
       ...(response === undefined ? {} : { response })
     }
   };
+}
+
+/**
+ * Suggests the reply settings that the reply schema shows: a boolean `success` or `ok` for a change, and a flag
+ * that says a list is whole for a list. Only top-level fields are looked at.
+ */
+function replySettingWarnings(id: string, schema: JsonSchema | undefined, effect: "read" | "write", isList: boolean): string[] {
+  if (schema === undefined || !isObject(schema.properties)) return [];
+  const properties = schema.properties;
+  const warnings: string[] = [];
+  if (effect === "write") {
+    const name = ["success", "ok"].find((key) => typeOf(properties[key]).includes("boolean"));
+    if (name !== undefined) {
+      warnings.push(`${id}: the reply has a boolean ${name}. Set response.success: { field: "${name}", equals: true }, so the change is reported as done only when the business system confirms it.`);
+    }
+  }
+  if (effect === "read" && isList) {
+    const more = ["hasMore", "has_more"].find((key) => typeOf(properties[key]).includes("boolean"));
+    const cursor = ["nextCursor", "next_cursor", "nextPage"].find((key) => typeOf(properties[key]).includes("null"));
+    if (more !== undefined) {
+      warnings.push(`${id}: the reply has ${more}. Set response.complete: { field: "${more}", equals: false }, so the list is shown as whole only when the business system says nothing more follows.`);
+    } else if (cursor !== undefined) {
+      warnings.push(`${id}: the reply has a nullable ${cursor}. Set response.complete: { field: "${cursor}", equals: null }, so the list is shown as whole only when there is no next page.`);
+    }
+  }
+  return warnings;
+}
+
+function typeOf(schema: unknown): string[] {
+  if (!isObject(schema)) return [];
+  if (typeof schema.type === "string") return [schema.type];
+  return Array.isArray(schema.type) ? schema.type.filter((item): item is string => typeof item === "string") : [];
 }
 
 /** Suggests where the rows are, which fields they have, and which field holds the scope. */

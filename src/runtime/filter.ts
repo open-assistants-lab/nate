@@ -4,6 +4,8 @@ export const NOT_FOUND = "not found or not permitted";
 
 export type FilterResult = { ok: true; data: unknown } | { ok: false; reason: string };
 
+type Coverage = "complete" | "incomplete" | "unknown";
+
 /**
  * Keeps only the rows or record the caller may see, and only the allowed fields.
  * Any shape problem withholds the whole response: nothing about it reaches the caller.
@@ -36,7 +38,18 @@ export function filterResponse(
     }
     kept.push(pick(row, allowed));
   }
-  return { ok: true, data: { items: kept } };
+  return { ok: true, data: { items: kept, coverage: coverageOf(body, action.response.complete) } };
+}
+
+/**
+ * Whether the reply says it holds every row. Only that answer leaves the filter: never the field,
+ * its value, a cursor or a total, since those can show what other scopes hold.
+ */
+function coverageOf(body: unknown, complete: CompiledAction["response"]["complete"]): Coverage {
+  if (complete === undefined) return "unknown";
+  const value = valueAt(body, complete.field);
+  if (value === undefined) return "unknown";
+  return value === complete.equals ? "complete" : "incomplete";
 }
 
 function filterRecord(
@@ -82,7 +95,7 @@ function scopeValue(row: Record<string, unknown>, field: string): string | undef
   return undefined;
 }
 
-function valueAt(body: unknown, path: string): unknown {
+export function valueAt(body: unknown, path: string): unknown {
   let current: unknown = body;
   for (const key of path.split(".")) {
     if (!isObject(current) || !Object.hasOwn(current, key)) return undefined;

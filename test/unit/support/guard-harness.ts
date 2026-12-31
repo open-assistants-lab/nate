@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { createGuard, type Guard } from "../../../src/runtime/guard.ts";
 import { loadPeople } from "../../../src/runtime/people.ts";
 import { ReceiptLog } from "../../../src/runtime/receipts.ts";
-import type { CompiledAssistant } from "../../../src/runtime/types.ts";
+import type { CompiledAction, CompiledAssistant } from "../../../src/runtime/types.ts";
 import { harbourAssistant } from "./fixtures.ts";
 import { startFakeBusiness, type FakeBusiness, type Handler } from "./business-server.ts";
 
@@ -49,6 +49,8 @@ export async function harness(
     env?: Record<string, string | undefined>;
     timeoutMs?: number;
     receipts?: (file: string) => ReceiptLog;
+    /** Changes the fixture assistant before the guard is built, for example one action's reply settings. */
+    adjust?: (config: CompiledAssistant) => CompiledAssistant;
   } = {},
 ): Promise<Harness> {
   const dir = await mkdtemp(join(tmpdir(), "nate-guard-"));
@@ -59,7 +61,8 @@ export async function harness(
   const peopleFile = join(dir, "people.yaml");
   await writeFile(peopleFile, options.people ?? PEOPLE);
   const receiptsFile = join(dir, "receipts", "receipts.jsonl");
-  const config = harbourAssistant(server.baseUrl);
+  const fixture = harbourAssistant(server.baseUrl);
+  const config = options.adjust?.(fixture) ?? fixture;
   const env = { STOCK_TOKEN: TOKEN, ...options.env };
   const build = (env: Record<string, string | undefined>) => createGuard({
     config,
@@ -77,6 +80,11 @@ export async function harness(
     guard: build(env),
     restart: (override) => build({ ...env, ...override }),
   };
+}
+
+/** Replaces the settings of one action in the fixture assistant. */
+export function withAction(id: string, over: Partial<CompiledAction>): (config: CompiledAssistant) => CompiledAssistant {
+  return (config) => ({ ...config, actions: config.actions.map((action) => (action.id === id ? { ...action, ...over } : action)) });
 }
 
 export function call(overrides: Partial<{ personId: string; actionId: string; input: unknown; session: string; call: string; confirmed: boolean }> = {}) {

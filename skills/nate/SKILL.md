@@ -30,10 +30,13 @@ nate check
 - `--scope` names the input that says which site, account or region a request is about. It is what lets one shared login serve people with different access. Without it, only people with `--scope '*'` can use the action.
 - `connect` adds reads only. Add a change by name: `--write setPrice`.
 - Read `systems/<id>.yaml` after connecting, and remove what staff should not see or send. This is the most common mistake. `response.fields` limits what comes back; `inputs` limits what can be sent. A confidential value such as cost often appears in both.
+- Two settings tell Nate what a reply proves. `response.success` names the reply field that confirms a change, for example `response: { success: { field: saved, equals: true } }`; without it a change counts as accepted when the business system answers without an error (see Changes). `response.complete` names the field that proves a list holds every row, for example `response: { complete: { field: hasMore, equals: false } }`; without it the assistant is told the list may be partial. `connect` suggests both from the reply schema, and `nate check` warns until they are set.
 - For one person, narrow further with `--field` on `nate allow`.
 - An API on your own machine works as `http://127.0.0.1:<port>` both locally and once deployed: Nate translates the address for the container. If the server should use a different address, set `NATE_<SYSTEM>_DEPLOYED_BASE_URL` in `.env`.
 - To add an action after connecting, copy one in `systems/<id>.yaml` and change its `operation`. `connect` does not run twice for one system.
 - A change (write) can belong to only one assistant. Reads can be shared.
+
+With `response.success`, a change is reported as done only when its reply carries that value. Without it, a 2xx reply counts as accepted unless its body reports an error or the status is 202; those results are `unknown`, and the assistant says so.
 - Write `assistants/<id>/instructions.md` in the business's own words: what counts as late, what to say when something is missing, what to leave to a person.
 
 ## Try it
@@ -64,7 +67,7 @@ The assistant may answer from what it already knows without calling anything. Fo
 
 A change shows the person every value and waits for them to confirm. `--direct` on `nate allow` removes that step; use it only when the business asks for it.
 
-If a reply is lost, the result is `unknown`, and `nate ask` exits with 1. Nate will not send that change again. Ask a person to look in the business system, then record what they found with `nate resolve <receipt> happened` or `did-not-happen`. Never resolve it on a guess.
+If a reply is lost, or the business system has not finished a change (HTTP 202), the result is `unknown`, and `nate ask` exits with 1. Nate will not send that change again. Ask a person to look in the business system, then record what they found with `nate resolve <receipt> happened` or `did-not-happen`. Never resolve it on a guess.
 
 ## Deploy
 

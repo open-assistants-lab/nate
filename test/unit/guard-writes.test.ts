@@ -5,7 +5,7 @@ import { dirname } from "node:path";
 import { describe, it } from "node:test";
 import { ReceiptLog } from "../../src/runtime/receipts.ts";
 import type { Receipt } from "../../src/runtime/types.ts";
-import { call, harness, TOKEN } from "./support/guard-harness.ts";
+import { call, harness, TOKEN, withAction } from "./support/guard-harness.ts";
 import { respondJson } from "./support/business-server.ts";
 
 const price = { siteId: "north", item: "rye", price: 3.5 };
@@ -35,10 +35,10 @@ describe("guard: direct writes", () => {
     assert.deepEqual(phases, [["attempted", undefined], ["settled", "ok"]]);
   });
 
-  it("reports the change as accepted with details withheld when the reply is outside scope", async (t) => {
+  it("reports ok with details withheld, and does not say accepted, when the reply is outside scope and nothing confirms it", async (t) => {
     const h = await harness(t, { handler: respondJson(200, { siteId: "harbour", item: "rye", price: 3.5 }) });
     const result = await h.guard.run(writeCall());
-    assert.deepEqual(result, { status: "ok", data: { note: "The change was accepted. Its details were withheld." } });
+    assert.deepEqual(result, { status: "ok", data: { note: "The business system answered without an error. Its details were withheld." } });
   });
 
   it("returns failed with the HTTP status for a 4xx and allows the change to be asked again", async (t) => {
@@ -123,6 +123,64 @@ describe("guard: writes with an uncertain outcome", () => {
     const statuses = [first.status, second.status].sort();
     assert.deepEqual(statuses, ["denied", "unknown"]);
     assert.equal(h.server.requests.length, 1);
+  });
+});
+
+describe("guard: what a 2xx reply proves", () => {
+  const confirmed = (equals: boolean | string | number = true) => withAction("stock.set_price", {
+    response: { scopeField: "siteId", fields: ["siteId", "item", "price"], success: { field: "saved", equals } },
+  });
+
+  it("a 202 is unknown: the change was received but has not finished, so it is never sent again", async (t) => {
+    const h = await harness(t, { handler: respondJson(202, {}) });
+    const first = await h.guard.run(writeCall({ call: "c1" }));
+    assert.equal(first.status, "unknown");
+    assert.match((first as { reason: string }).reason, /received the change, but .* not finished/);
+    assert.equal((await h.guard.run(writeCall({ call: "c2" }))).status, "denied");
+    assert.equal(h.server.requests.length, 1);
+  });
+
+  it("with response.success, a confirming reply is ok and its allowed fields are returned", async (t) => {
+    const h = await harness(t, { adjust: confirmed(), handler: respondJson(200, { saved: true, siteId: "north", item: "rye", price: 3.5, updatedBy: "maria" }) });
+    assert.deepEqual(await h.guard.run(writeCall()), { status: "ok", data: { siteId: "north", item: "rye", price: 3.5 } });
+  });
+
+  it("with response.success, a reply that does not confirm the change is failed, and its text is never shown", async (t) => {
+    const h = await harness(t, { adjust: confirmed(), handler: respondJson(200, { saved: false, error: "price too high for harbour rye" }) });
+    const result = await h.guard.run(writeCall());
+    assert.deepEqual(result, { status: "failed", reason: "stock.set_price was answered, but the business system did not confirm it." });
+    assert.equal(JSON.stringify(result).includes("too high"), false);
+  });
+
+  it("with response.success, a reply without the field is failed as not confirmed", async (t) => {
+    const h = await harness(t, { adjust: confirmed(), handler: respondJson(200, { siteId: "north", item: "rye", price: 3.5 }) });
+    assert.equal((await h.guard.run(writeCall())).status, "failed");
+  });
+
+  it("with response.success, a confirmed change whose details are outside scope says it was accepted", async (t) => {
+    const h = await harness(t, { adjust: confirmed(), handler: respondJson(200, { saved: true, siteId: "harbour" }) });
+    assert.deepEqual(await h.guard.run(writeCall()), { status: "ok", data: { note: "The change was accepted. Its details were withheld." } });
+  });
+
+  it("with response.success set to a text value, the reply must carry that exact value", async (t) => {
+    const h = await harness(t, { adjust: confirmed("done"), handler: respondJson(200, { saved: "DONE", siteId: "north", item: "rye", price: 3.5 }) });
+    assert.equal((await h.guard.run(writeCall())).status, "failed");
+  });
+
+  for (const body of [{ success: false }, { ok: false }, { error: "no stock for rye" }, { errors: ["bad price"] }]) {
+    it(`without response.success, a 2xx reply ${JSON.stringify(body)} is unknown, names the setting, and does not repeat the text`, async (t) => {
+      const h = await harness(t, { handler: respondJson(200, body) });
+      const result = await h.guard.run(writeCall({ call: "c1" }));
+      assert.equal(result.status, "unknown");
+      assert.match((result as { reason: string }).reason, /response\.success/);
+      assert.equal(JSON.stringify(result).includes("rye"), false);
+      assert.equal((await h.guard.run(writeCall({ call: "c2" }))).status, "denied");
+    });
+  }
+
+  it("without response.success, empty error fields do not count as an error", async (t) => {
+    const h = await harness(t, { handler: respondJson(200, { ok: true, success: true, error: null, errors: [], siteId: "north", item: "rye", price: 3.5 }) });
+    assert.deepEqual(await h.guard.run(writeCall()), { status: "ok", data: { siteId: "north", item: "rye", price: 3.5 } });
   });
 });
 

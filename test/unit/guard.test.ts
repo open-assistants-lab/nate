@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import { describe, it } from "node:test";
 import { ReceiptLog } from "../../src/runtime/receipts.ts";
-import { call, harness, PEOPLE, TOKEN } from "./support/guard-harness.ts";
+import { call, harness, PEOPLE, TOKEN, withAction } from "./support/guard-harness.ts";
 import { respondJson } from "./support/business-server.ts";
 
 const counts = (rows: unknown[]) => respondJson(200, { totals: { rows: rows.length }, counts: rows });
@@ -16,7 +16,7 @@ describe("guard: reads", () => {
       ]),
     });
     const result = await h.guard.run(call());
-    assert.deepEqual(result, { status: "ok", data: { items: [{ siteId: "north", item: "rye", count: 12 }] } });
+    assert.deepEqual(result, { status: "ok", data: { items: [{ siteId: "north", item: "rye", count: 12 }], coverage: "unknown" } });
     assert.equal(h.server.requests.length, 1);
     assert.equal(h.server.requests[0]?.headers.authorization, `Bearer ${TOKEN}`);
     const receipts = await new ReceiptLog(h.receiptsFile).all();
@@ -26,7 +26,7 @@ describe("guard: reads", () => {
   it("never returns other sites' rows or top-level totals", async (t) => {
     const h = await harness(t, { handler: counts([{ siteId: "harbour", item: "rye", count: 3 }]) });
     const result = await h.guard.run(call());
-    assert.deepEqual(result, { status: "ok", data: { items: [] } });
+    assert.deepEqual(result, { status: "ok", data: { items: [], coverage: "unknown" } });
     assert.equal(JSON.stringify(result).includes("totals"), false);
   });
 
@@ -130,7 +130,7 @@ describe("guard: denials send nothing", () => {
 `;
     const h = await harness(t, { people, handler: counts([{ siteId: "north", item: "rye", count: 12 }]) });
     const result = await h.guard.run(call({ personId: "kim" }));
-    assert.deepEqual(result, { status: "ok", data: { items: [{ item: "rye" }] } });
+    assert.deepEqual(result, { status: "ok", data: { items: [{ item: "rye" }], coverage: "unknown" } });
     assert.equal(JSON.stringify(result).includes("count"), false);
     assert.equal(h.server.requests.length, 1);
   });
@@ -198,5 +198,26 @@ describe("guard: decide", () => {
     assert.equal((await h.guard.decide("alex", "stock.list_counts", { siteId: "north" })).decision, "allow");
     await writeFile(h.peopleFile, "people: {}\n");
     assert.equal((await h.guard.decide("alex", "stock.list_counts", { siteId: "north" })).decision, "deny");
+  });
+});
+
+describe("guard: reads that may be partial", () => {
+  const complete = withAction("stock.list_counts", {
+    response: { items: "counts", scopeField: "siteId", fields: ["siteId", "item", "count"], complete: { field: "hasMore", equals: false } },
+  });
+  const row = { siteId: "north", item: "rye", count: 12 };
+
+  it("reports coverage complete when the reply's own field says it holds everything", async (t) => {
+    const h = await harness(t, { adjust: complete, handler: respondJson(200, { hasMore: false, counts: [row] }) });
+    assert.deepEqual(await h.guard.run(call()), { status: "ok", data: { items: [{ siteId: "north", item: "rye", count: 12 }], coverage: "complete" } });
+  });
+
+  it("reports coverage incomplete, and never shows the cursor, the field or a total", async (t) => {
+    const h = await harness(t, { adjust: complete, handler: respondJson(200, { hasMore: true, nextCursor: "page-2", totals: { rows: 40 }, counts: [row] }) });
+    const result = await h.guard.run(call());
+    assert.equal(result.status, "ok");
+    assert.equal(result.status === "ok" && (result.data as { coverage: string }).coverage, "incomplete");
+    const text = JSON.stringify(result);
+    for (const hidden of ["page-2", "hasMore", "totals", "40"]) assert.equal(text.includes(hidden), false, hidden);
   });
 });

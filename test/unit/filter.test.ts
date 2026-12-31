@@ -18,7 +18,7 @@ const body = {
 };
 
 describe("filterResponse: row lists", () => {
-  it("keeps rows in scope and returns only { items } (totals stripped)", () => {
+  it("keeps rows in scope and returns only { items, coverage } (totals stripped)", () => {
     const result = filterResponse(counts, body, ["north"]);
     assert.deepEqual(result, {
       ok: true,
@@ -27,6 +27,7 @@ describe("filterResponse: row lists", () => {
           { siteId: "north", item: "rye", count: 12 },
           { siteId: "north", item: "sourdough", count: 7 },
         ],
+        coverage: "unknown",
       },
     });
   });
@@ -37,7 +38,7 @@ describe("filterResponse: row lists", () => {
     assert.equal("removed" in (result.ok ? (result.data as object) : {}), false);
   });
 
-  it("returns { items } for '*' with no fields, still without totals, limited to the action's fields", () => {
+  it("returns { items, coverage } for '*' with no fields, still without totals, limited to the action's fields", () => {
     const result = filterResponse(counts, body, "*");
     assert.deepEqual(result, {
       ok: true,
@@ -47,26 +48,27 @@ describe("filterResponse: row lists", () => {
           { siteId: "harbour", item: "rye", count: 4 },
           { siteId: "north", item: "sourdough", count: 7 },
         ],
+        coverage: "unknown",
       },
     });
   });
 
   it("passes rows through unchanged when the action lists no fields", () => {
     const action = { ...counts, response: { items: "counts", scopeField: "siteId" } };
-    assert.deepEqual(filterResponse(action, body, "*"), { ok: true, data: { items: body.counts } });
+    assert.deepEqual(filterResponse(action, body, "*"), { ok: true, data: { items: body.counts, coverage: "unknown" } });
   });
 
   it("keeps only the allowed fields", () => {
     const result = filterResponse(counts, body, ["north"], ["item"]);
     assert.deepEqual(result, {
       ok: true,
-      data: { items: [{ item: "rye" }, { item: "sourdough" }] },
+      data: { items: [{ item: "rye" }, { item: "sourdough" }], coverage: "unknown" },
     });
   });
 
   it("intersects the caller's fields with the action's own fields", () => {
     const result = filterResponse(counts, body, "*", ["supplier", "count"]);
-    assert.deepEqual(result, { ok: true, data: { items: [{ count: 12 }, { count: 4 }, { count: 7 }] } });
+    assert.deepEqual(result, { ok: true, data: { items: [{ count: 12 }, { count: 4 }, { count: 7 }], coverage: "unknown" } });
   });
 
   it("withholds everything when a row lacks the scope field", () => {
@@ -96,30 +98,61 @@ describe("filterResponse: row lists", () => {
     const action = { ...counts, response: { ...counts.response, items: "result.counts" } };
     assert.deepEqual(filterResponse(action, nested, ["north"]), {
       ok: true,
-      data: { items: [{ siteId: "north", item: "rye", count: 1 }] },
+      data: { items: [{ siteId: "north", item: "rye", count: 1 }], coverage: "unknown" },
     });
   });
 
   it("treats the body itself as the list when items is an empty path", () => {
     const action = { ...counts, response: { ...counts.response, items: "" } };
     const rows = [{ siteId: "north", item: "rye", count: 1 }];
-    assert.deepEqual(filterResponse(action, rows, ["north"]), { ok: true, data: { items: rows } });
+    assert.deepEqual(filterResponse(action, rows, ["north"]), { ok: true, data: { items: rows, coverage: "unknown" } });
   });
 
   it("keeps a row whose scope field is numeric when the scope is its text form", () => {
     const numeric = { counts: [{ siteId: 7, item: "rye", count: 1 }] };
     assert.deepEqual(filterResponse(counts, numeric, ["7"]), {
       ok: true,
-      data: { items: [{ siteId: 7, item: "rye", count: 1 }] },
+      data: { items: [{ siteId: 7, item: "rye", count: 1 }], coverage: "unknown" },
     });
   });
 
   it("withholds rows it cannot check, unless the engineer says the system checks them", () => {
     const action = { ...listSites, response: { items: "counts" } };
     assert.equal(filterResponse(action, body, ["north"]).ok, false);
-    assert.deepEqual(filterResponse(action, body, "*"), { ok: true, data: { items: body.counts } });
+    assert.deepEqual(filterResponse(action, body, "*"), { ok: true, data: { items: body.counts, coverage: "unknown" } });
     const trusted = { ...action, response: { items: "counts", systemChecksScope: true } };
-    assert.deepEqual(filterResponse(trusted, body, ["north"]), { ok: true, data: { items: body.counts } });
+    assert.deepEqual(filterResponse(trusted, body, ["north"]), { ok: true, data: { items: body.counts, coverage: "unknown" } });
+  });
+});
+
+describe("filterResponse: coverage of a row list", () => {
+  const partial = { ...counts, response: { ...counts.response, complete: { field: "hasMore", equals: false } } };
+
+  it("is complete when the field has the value that proves the reply holds everything", () => {
+    const result = filterResponse(partial, { ...body, hasMore: false }, ["north"]);
+    assert.equal(result.ok && (result.data as { coverage: string }).coverage, "complete");
+  });
+
+  it("is incomplete when the field has another value, and never shows the field or the cursor", () => {
+    const result = filterResponse(partial, { ...body, hasMore: true, nextCursor: "c-2" }, ["north"]);
+    assert.equal(result.ok && (result.data as { coverage: string }).coverage, "incomplete");
+    const text = JSON.stringify(result);
+    assert.equal(text.includes("c-2"), false);
+    assert.equal(text.includes("hasMore"), false);
+    assert.equal(text.includes("912.4"), false);
+  });
+
+  it("is unknown when the field is absent from the reply", () => {
+    const result = filterResponse(partial, body, ["north"]);
+    assert.equal(result.ok && (result.data as { coverage: string }).coverage, "unknown");
+  });
+
+  it("compares null, so a nullable cursor can prove the last page", () => {
+    const cursor = { ...counts, response: { ...counts.response, complete: { field: "nextCursor", equals: null } } };
+    const last = filterResponse(cursor, { ...body, nextCursor: null }, ["north"]);
+    const more = filterResponse(cursor, { ...body, nextCursor: "c-2" }, ["north"]);
+    assert.equal(last.ok && (last.data as { coverage: string }).coverage, "complete");
+    assert.equal(more.ok && (more.data as { coverage: string }).coverage, "incomplete");
   });
 });
 

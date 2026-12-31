@@ -118,6 +118,37 @@ describe("SystemFileSchema", () => {
   });
 });
 
+describe("SystemFileSchema reply settings", () => {
+  const base = {
+    spec: "stock.openapi.json",
+    baseUrl: "https://stock.example.com",
+    auth: { type: "none" }
+  };
+
+  it("accepts response.success with a text, number or boolean value, and response.complete with null", () => {
+    const result = SystemFileSchema.safeParse({
+      ...base,
+      actions: {
+        set_price: { operation: "setPrice", effect: "write", response: { success: { field: "saved", equals: true } } },
+        list_counts: { operation: "listCounts", effect: "read", response: { items: "counts", complete: { field: "nextCursor", equals: null } } }
+      }
+    });
+    assert.equal(result.success, true);
+  });
+
+  it("refuses a success setting without a field, or a complete setting with an object value", () => {
+    const missingField = SystemFileSchema.safeParse({ ...base, actions: { set_price: { operation: "setPrice", effect: "write", response: { success: { equals: true } } } } });
+    const objectValue = SystemFileSchema.safeParse({ ...base, actions: { list_counts: { operation: "listCounts", effect: "read", response: { complete: { field: "hasMore", equals: {} } } } } });
+    assert.equal(missingField.success, false);
+    assert.equal(objectValue.success, false);
+  });
+
+  it("refuses null as the value that proves a change was confirmed", () => {
+    const result = SystemFileSchema.safeParse({ ...base, actions: { set_price: { operation: "setPrice", effect: "write", response: { success: { field: "saved", equals: null } } } } });
+    assert.equal(result.success, false);
+  });
+});
+
 describe("TestsFileSchema", () => {
   it("requires at least one expectation per test", () => {
     const result = TestsFileSchema.safeParse({

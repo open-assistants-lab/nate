@@ -141,6 +141,22 @@ function checkActions(project: Project, people: People | undefined, findings: Fi
           hint: "Add response.fields with the fields the assistant needs.",
         });
       }
+      if (definition.effect === "write" && definition.response?.success === undefined) {
+        findings.push({
+          level: "warning",
+          where,
+          message: `${id} is a change with no response.success, so Nate cannot tell a refused change from one that was made.`,
+          hint: "Set response.success to the reply field that confirms the change, for example: response: { success: { field: saved, equals: true } }.",
+        });
+      }
+      if (definition.effect === "read" && definition.response?.items !== undefined && definition.response?.complete === undefined) {
+        findings.push({
+          level: "warning",
+          where,
+          message: `${id} is a list with no response.complete, so Nate cannot tell whether the reply holds every row.`,
+          hint: "Set response.complete to the reply field that proves it, for example: response: { complete: { field: hasMore, equals: false } }.",
+        });
+      }
       if (definition.effect === "read" && definition.scopeParam !== undefined && definition.response?.scopeField === undefined && definition.response?.systemChecksScope !== true) {
         findings.push({
           level: "warning",
