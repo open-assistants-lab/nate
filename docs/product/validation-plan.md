@@ -1,6 +1,6 @@
 # Nate: proposed validation and delivery plan
 
-**30 December 2026 UTC · For peer review, not an approved implementation plan.** No work below has been run. This expands the [roadmap](roadmap.md) into decisions that can be made from evidence. See [requirements](product-requirements.md) and [scenario fixtures](reference-scenarios.md).
+**31 December 2026 UTC · For peer review, not an approved implementation plan.** The [first trials](../research/2026-12-30-first-build-trial.md) compared coding agents, not the complete controlled study below. Start with [the next development brief](next-development.md) for the S1 acceptance cases; add S5 when the file path exists. This expands the [roadmap](roadmap.md) into decisions that can be made from evidence. See [requirements](product-requirements.md) and [scenario fixtures](reference-scenarios.md).
 
 The [owner's direction](../decisions/2026-12-30-product-boundaries.md) is fast deployment by FDEs, with owners able to extend the result. The comparison below tests whether Nate helps with that; it is not the product's purpose. Record time from brief to working specialist for every approach, using the same coding agent. S6 tests building through agents.
 

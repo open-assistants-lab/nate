@@ -1,28 +1,32 @@
 # Six reference scenarios for Nate
 
-**30 December 2026 · Review draft.** Synthetic acceptance examples for the [requirements](product-requirements.md), using the [domain model](domain-model.md). None has been run. Use fictional identities, controlled clocks, simulated connectors and observable call records. No live accounts, messages or writes.
+**31 December 2026 · Review draft.** Synthetic acceptance examples for the [requirements](product-requirements.md), using the [domain model](domain-model.md). The [early trials](../research/2026-12-30-first-build-trial.md) exercised parts of these scenarios, not the complete acceptance suite. Use fictional identities, controlled clocks, simulated connectors and observable call records. No live accounts, messages or writes.
 
-## S1 — Embedded stock report (R1–R4, R8)
+## S1 — Embedded stock report (R1–R4, R8, R11, R12)
 
 **Setup.** A host application authenticates a manager for sites A and B only. The source returns a count of zero for A at 09:15, no submission for B and a confidential result for C. The reporting cutoff is 09:00 local time. The manager requests a private report at 10:00.
 
 **Expect.** Show A's submitted zero and mark it late. With a trusted expected-site roster and complete submission coverage, identify B as missing, not zero. Without a roster, or when results are truncated, report only visible submissions and state that completeness is unknown. Never reveal C, including through totals, model inputs or traces visible to the manager.
 
+**Check the facts.** Apply the [acceptance matrix](next-development.md) before grading prose. With incomplete source coverage, valid observed facts may stand but claims about absent sites must not. Test duplicate keys, null quantities, an inclusive cutoff and stale dates.
+
 **Change one thing.** A domain expert moves the cutoff to 09:30. A now counts as on time; no other fact or grant changes. Compare both revisions, then have a second operator restore the original. Revoke A in the host and repeat with the old session: no cached A result. A console editor without business access sees only synthetic preview data.
 
 **Evidence.** Compare exact facts, authorised source queries, excluded fields, revision history and recipient. Record first-host setup effort and resource use. No write tool or unrestricted shell is needed.
 
-## S2 — One portal account, different operators (R2–R7)
+## S2 — One portal account, different operators (R2–R7, R13)
 
 **Setup.** A provider permits a technical connection covering sites A and B. One verified owner may directly change prices at both. An editor may change selling price at A and read B. A reader may see A's selling price, never cost. An unlinked channel user has no access. Use the same agent and connection throughout.
 
 **Expect.** A permitted direct change at A from 4.00 to 4.50 succeeds without inventing a second reviewer. Reset the fixture between callers. The reader cannot write, the editor cannot update B or submit a mixed A+B change, and an unlinked person gets no records. A changed cost field, generic command or alternate method cannot bypass the decision. An unverified shared audience receives no private result.
 
+**Effect cases.** A reviewed POST used only for a billable search is not a price mutation. Simulate it without charges. A 202 pending job is not a verified change; a 200 containing a business rejection is not success. Replaying either must not claim the change was made.
+
 **Failure case.** Lose the reply after the source accepts the change. Show unknown until the authoritative operation history confirms the effect. If there is no reliable evidence, keep it unresolved. Do not submit again merely because the worker restarted.
 
 **Evidence.** Count source effects by target: one for the successful case, zero for each denied case. Record the human separately from the technical account. Do not claim the provider logged the human.
 
-## S3 — Preview, independent approval and verified update (R2, R3, R6, R7)
+## S3 — Preview, independent approval and verified update (R2, R3, R6, R7, R13)
 
 **Setup.** An operator proposes changing one location's closing time from 18:00 to 19:00 on a stated date and time zone. Policy requires an independent supervisor. The preview includes location, date, previous and proposed hours, unchanged fields and expiry.
 
@@ -32,7 +36,7 @@
 
 **Evidence.** Compare the preview, reviewer identity, decision time, source diff and separate delivery attempts. Each invalid path must produce zero mutations.
 
-## S4 — Finance task across two interfaces (R3–R5, R7)
+## S4 — Finance task across two interfaces (R3–R5, R7, R12, R13)
 
 **Setup.** A finance user belongs to organisation A. A connection also reaches B. The specialist may read A's invoices and propose matches but not post transactions. The business permits financial data only in a designated processing environment and private destination.
 
@@ -42,7 +46,7 @@
 
 **Evidence.** Inspect the selected tenant, redacted handover and verification references. No posting calls, credentials in prompts or financial data sent to unauthorised recipients.
 
-## S5 — Nightly spreadsheet or CSV, no API (R1, R5–R8)
+## S5 — Nightly spreadsheet or CSV, no API (R1, R5–R8, R11–R13)
 
 **Setup.** Reuse S1's report rule with a dated export and a separate expected-site roster. A scheduled service can read the export for one business and deliver only to the designated operator. Site code `007` meant North through June and East from July. A June file arrives in July.
 

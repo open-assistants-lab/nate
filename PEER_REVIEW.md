@@ -1,6 +1,8 @@
 # Nate — peer review brief
 
-**30 December 2026 UTC · Product discovery · Request for independent review**
+**31 December 2026 UTC · Independent review of the early build and next milestone**
+
+Start with the [development handoff](docs/product/next-development.md) and [current build design](docs/architecture/2026-12-30-fde-first-build.md). Compare the branch code at `fc7806c` with the trial evidence. Prioritise section A: what is the smallest defensible way to prove the report correct? Flag issues with existing writes separately even though this slice is read-only.
 
 Nate is a proposed self-hosted platform that helps engineers deploy AI solutions for businesses quickly, and helps owners extend them. Engineers can work through a coding agent and owners through a personal agent. Staff use existing applications and messaging channels. An early build of the engineer's path exists; see the [README](README.md) and [first trial](docs/research/2026-12-30-first-build-trial.md). This review asks whether the proposed product is necessary, safe to narrow into a first experiment and practical for businesses with older systems.
 
@@ -9,11 +11,11 @@ Nate is a proposed self-hosted platform that helps engineers deploy AI solutions
 ## Reading order
 
 1. [Context and decision history](docs/product/review-context.md) — why these constraints exist, alternatives and unresolved choices.
-2. [Product requirements](docs/product/product-requirements.md) — users, eight outcomes and scope. Compare the [edition boundary](docs/product/editions.md) and [roadmap](docs/product/roadmap.md).
+2. [Product requirements](docs/product/product-requirements.md) — users, requirements and scope. Compare the [edition boundary](docs/product/editions.md) and [roadmap](docs/product/roadmap.md).
 3. [Domain model](docs/product/domain-model.md) and [identity and access](docs/product/identity-and-access.md) — who may do what, with whose credentials and what evidence.
 4. [Six reference scenarios](docs/product/reference-scenarios.md) — synthetic examples, including a shared account and an application with no API.
-5. [Proposed validation plan](docs/product/validation-plan.md) — controls, comparison methods, stop conditions and the proposed engineering experience. No experiments have been run.
-6. [Research index](docs/research/README.md) — all 17 studies, with original sources and limitations. Use these to challenge the conclusions, not as independent proof that Nate works.
+5. [Proposed validation plan](docs/product/validation-plan.md) — controls, comparison methods, stop conditions and the proposed engineering experience. The first build trials did not complete this controlled comparison.
+6. [Research index](docs/research/README.md) — all studies, with original sources and limitations. Use these to challenge the conclusions, not as independent proof that Nate works.
 
 If time is short, read the requirements, S1 and S5 in the scenarios, and the first comparison in the plan. For a security review, prioritise S2–S4, the identity draft and the policy comparison.
 
@@ -29,7 +31,7 @@ If time is short, read the requirements, S1 and S5 in the scenarios, and the fir
 
 ## Requested response
 
-Please review the documents rather than implementing changes. Return one recommendation: **proceed to a bounded proof**, **revise before a proof**, or **stop and use an alternative**. State the strongest reason against your own recommendation.
+Review the code and documents without editing them. Cite the revision, file and line or heading. Separate observed defects from untested hypotheses. A developer can take up the agreed scope in a separate pass after owner authorisation. Return one recommendation: **proceed to a bounded proof**, **revise before a proof**, or **stop and use an alternative**. State the strongest reason against your own recommendation.
 
 | Severity | File and heading / requirement | Counterexample or evidence | User impact | Smallest correction or experiment |
 |---|---|---|---|---|

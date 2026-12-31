@@ -1,5 +1,7 @@
 # Roadmap — proposed outcomes
 
+**31 December 2026 update:** The [early trials](../research/2026-12-30-first-build-trial.md) exercised the coding-agent path but did not establish reporting correctness or human handover. The [next milestone](next-development.md) prioritises deterministic facts, validation and evidence on S1. Follow with explicit effects and verification, then the same report from a file, constrained adapters and independent approval. Do not interpret a supported command as a passed scenario.
+
 No release dates are committed. Each stage should demonstrate a user outcome before the next expands scope.
 
 1. **Discovery.** Establish a baseline for the time and effort to deliver an agent and review its output. Define expected results and forbidden actions on synthetic examples.

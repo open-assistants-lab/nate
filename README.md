@@ -34,7 +34,9 @@ The `mock` model only follows `call:` messages. For real answers use `--model an
 
 If you use a coding agent, point it at [the skill](skills/nate/SKILL.md) and tell it about the business. How it works: [design](docs/architecture/2026-12-30-fde-first-build.md).
 
-**For peer reviewers:** [Review brief and reading order](PEER_REVIEW.md) · [Context](docs/product/review-context.md) · [Proposed validation plan](docs/product/validation-plan.md) · [All 17 studies](docs/research/README.md)
+**Next milestone:** [Deterministic reporting and evidence — review and development handoff](docs/product/next-development.md). Start with the read-only example; the later milestones are separate.
+
+**For peer reviewers:** [Review brief and reading order](PEER_REVIEW.md) · [Context](docs/product/review-context.md) · [Proposed validation plan](docs/product/validation-plan.md) · [Research index](docs/research/README.md)
 
 ## Start here
 

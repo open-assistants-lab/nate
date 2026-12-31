@@ -1,6 +1,6 @@
 # Nate product requirements
 
-**30 December 2026 · Review draft.** This consolidates [agreed boundaries](../decisions/2026-12-30-product-boundaries.md) and [identity decisions](identity-and-access.md). The requirements and release sequence below are proposals, not shipped features or implementation approval.
+**31 December 2026 · Review draft.** This consolidates [agreed boundaries](../decisions/2026-12-30-product-boundaries.md) and [identity decisions](identity-and-access.md). The requirements and release sequence below are proposals, not shipped features or implementation approval.
 
 ## What success looks like
 
@@ -30,6 +30,9 @@ The scenario IDs refer to [reference scenarios](reference-scenarios.md). A requi
 | R8 Keep deployment small | A single host and customer-chosen model should suffice for the first read-only specialist. Reject unsupported controls before publication. No mandatory graph service, external policy server, cloud account with the Lab or central business data replica. | S1, S5 |
 | R9 Build through existing agents | An FDE can create, connect, test, deploy and restore a specialist from a coding agent, using documented commands and machine-readable results. An owner can describe, try, turn on and pause one from a personal agent. Both work on the same definition. | Proposed S6 |
 | R10 Bound the building agent | Attribute each change to the person and the agent used. Never return credentials to the agent. Require a person to confirm wider access, new connections and production deployment outside the requesting agent. | Proposed S6 |
+| R11 Validate business facts | Compute critical statuses and amounts from scoped, validated inputs. Distinguish zero, missing, invalid and unknown. Test facts independently of wording and prevent contradictory delivery. | S1, S5 |
+| R12 Bound conclusions | Show permitted source references, business date, freshness and coverage. Withhold unsupported claims even when an API returns success. Do not leak restricted information through evidence. | S1, S4, S5 |
+| R13 Classify and verify effects | Treat transport method, business mutation, cost and disclosure as separate properties. A reviewed exception must not silently broaden grants. Distinguish acknowledgement, rejection, uncertainty and verified outcome. | S2–S5 |
 
 ## Product scope and sequence
 
@@ -45,4 +48,4 @@ This refines the [proposed roadmap](roadmap.md) without committing release dates
 
 Record authoring and handover time, manual corrections, missed exceptions, false alarms, startup and idle resource use, and cost per correct report. Record time from brief to working specialist. Compare with the existing manual task and the alternatives in the [validation plan](validation-plan.md), and repeat with the second source. Record unsupported cases rather than dropping them. A forbidden disclosure, unauthorised effect or false success blocks acceptance regardless of averages. Set performance targets only after observing a baseline.
 
-**Decision requested:** use the paired read-only proof before investing in live connectors, an ontology editor or a policy engine selection? The [five studies](../../README.md) explain the trade-offs.
+**Next review:** assess the [read-only milestone](next-development.md) before expanding integrations. The [research index](../research/README.md) separates the trial evidence from the technology comparisons.
