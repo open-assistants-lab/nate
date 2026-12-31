@@ -5,7 +5,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import YAML from "yaml";
-import { AssistantFileSchema } from "../../src/core/formats.ts";
+import { AssistantFileSchema, SystemFileSchema } from "../../src/core/formats.ts";
 import { checkProject, compileAssistant, loadProject } from "../../src/core/index.ts";
 import { createRelease } from "../../src/release/releases.ts";
 import { buildPackage } from "../../src/release/package.ts";
@@ -61,4 +61,10 @@ test("an assistant with only its own tools can be packaged, with their files", a
   assert.notEqual(compileAssistant(await loadProject(root), "stock_checker").revision, before, "changed code is a changed assistant");
   await rm(join(dir, "tools/hello.ts"));
   await assert.rejects(loadProject(root), /hello has no file/);
+});
+
+test("a public address cannot be called private", () => {
+  const file = (baseUrl: string) => SystemFileSchema.safeParse({ spec: "a.json", baseUrl, auth: { type: "none" }, privateNetwork: true }).success;
+  for (const yes of ["http://app:3000", "http://10.0.0.4", "http://192.168.1.9:80", "http://172.20.0.3", "http://hub.internal", "https://api.example.com"]) assert.equal(file(yes), true, yes);
+  for (const no of ["http://api.example.com", "http://8.8.8.8", "http://172.32.0.1"]) assert.equal(file(no), false, no);
 });

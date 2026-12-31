@@ -17,7 +17,9 @@ export const revokeCommand: Command = {
     const action = args.optionalArg("action");
     const root = await projectRoot(args, ctx);
     const wanted = { person, ...(action === undefined ? {} : { action }) };
-    const change = await revoke(root, wanted);
+    // Already gone here must not stop it being taken away from the deployed copy.
+    const gone = person === EVERYONE && (await loadPeople(join(root, "people.yaml")))[SIGNED_IN] === undefined;
+    const change = gone ? { before: [], after: [] } : await revoke(root, wanted);
     // Taking access away must not wait for a second command. Only this removal is applied to the deployed copy.
     const deployed = await isDeployed(root);
     const copy = join(root, ".nate/deploy/access");

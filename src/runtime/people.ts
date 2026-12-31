@@ -19,6 +19,7 @@ export function parsePeople(text: string): People {
   const telegramOwners = new Map<string, string>();
   const idOwners = new Map<string, string>();
   for (const [id, raw] of Object.entries(root.people)) {
+    if (id === "signed-in") throw new Error("people.signed-in: this name stands for everyone the app has signed in. Choose another id.");
     if (!PERSON_ID.test(id)) {
       throw new Error(`people.${id}: person ids must match ${PERSON_ID.source} (lower-case letters, digits, _ and -).`);
     }

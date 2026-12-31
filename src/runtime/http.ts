@@ -58,8 +58,30 @@ export function requestProblem(action: CompiledAction, input: unknown, env: Reco
   return "reason" in prepared ? prepared.reason : undefined;
 }
 
+/** Large replies are held whole in memory, so only a few are read at once. */
+const MAX_LARGE_READS = 2;
+let largeReads = 0;
+const waiting: (() => void)[] = [];
+
+async function largeReadSlot(): Promise<() => void> {
+  if (largeReads >= MAX_LARGE_READS) await new Promise<void>((go) => waiting.push(go));
+  else largeReads++;
+  // The slot passes straight to the next in line, so the count never dips below what is running.
+  return () => { const next = waiting.shift(); if (next === undefined) largeReads--; else next(); };
+}
+
 /** Makes one HTTP call for an action. Never follows redirects; never includes a secret in any result. */
-export async function callAction(
+export async function callAction(...args: Parameters<typeof send>): Promise<CallOutcome> {
+  if ((args[0].response.maxBytes ?? 0) <= MAX_RESPONSE_BYTES) return send(...args);
+  const release = await largeReadSlot();
+  try {
+    return await send(...args);
+  } finally {
+    release();
+  }
+}
+
+async function send(
   action: CompiledAction,
   input: unknown,
   env: Record<string, string | undefined>,

@@ -109,7 +109,7 @@ async function readToolFiles(dir: string, file: AssistantFile): Promise<Record<s
   const folder = join(dir, "tools");
   const files: Record<string, string> = {};
   for (const entry of (await readdir(folder, { withFileTypes: true }).catch(() => [])).sort((a, b) => (a.name < b.name ? -1 : 1))) {
-    if (entry.isFile() && /^[a-zA-Z0-9_.-]+\.ts$/.test(entry.name) && !entry.name.endsWith(".test.ts")) files[entry.name] = await readRequiredText(join(folder, entry.name));
+    if (entry.isFile() && /^[a-zA-Z0-9_][a-zA-Z0-9_.-]*\.ts$/.test(entry.name) && !entry.name.endsWith(".test.ts")) files[entry.name] = await readRequiredText(join(folder, entry.name));
   }
   for (const name of file.tools) {
     if (files[`${name}.ts`] === undefined) {

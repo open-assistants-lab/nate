@@ -80,6 +80,9 @@ const SystemAuthSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("header"), header: NonEmpty, env: EnvNameSchema })
 ]);
 
+/** A name without dots (a Docker service), a private or loopback IP address, or a local domain. */
+const PRIVATE_HOST = /^([a-z0-9_-]+|.+\.(internal|local|lan)|127(\.\d+){3}|10(\.\d+){3}|192\.168(\.\d+){2}|172\.(1[6-9]|2\d|3[01])(\.\d+){2})$/i;
+
 const ResponseSchema = z.strictObject({
   /** Dot path to the array of rows. `""` means the body itself is the array. */
   items: z.string().optional(),
@@ -87,7 +90,7 @@ const ResponseSchema = z.strictObject({
   systemChecksScope: z.boolean().optional(),
   fields: z.array(NonEmpty).optional(),
   explain: z.array(NonEmpty).optional(),
-  maxBytes: z.int().min(1024).max(32 * 1024 * 1024).optional(),
+  maxBytes: z.int().min(1024).max(16 * 1024 * 1024).optional(),
   success: z.strictObject({ field: NonEmpty, equals: z.union([z.string(), z.number(), z.boolean()]) }).optional(),
   complete: z.union([
     z.strictObject({ field: NonEmpty, equals: z.union([z.string(), z.number(), z.boolean(), z.null()]) }),
@@ -118,6 +121,10 @@ export const SystemFileSchema = z.strictObject({
   person: z.strictObject({ header: z.string().regex(/^[A-Za-z0-9-]+$/, "use a header name such as X-User-Id"), id: IdSchema }).optional(),
   actions: z.record(IdSchema, SystemActionSchema).default({})
 }).superRefine((system, ctx) => {
+  const { protocol, hostname } = new URL(system.baseUrl);
+  if (system.privateNetwork === true && protocol === "http:" && !PRIVATE_HOST.test(hostname)) {
+    ctx.addIssue({ code: "custom", path: ["privateNetwork"], message: `${hostname} looks like a public address, where http would expose the login`, params: { hint: "Use https, or a Docker service name, a private IP address, or a .internal or .local name." } });
+  }
   const header = system.person?.header.toLowerCase();
   if (header === undefined) return;
   const login = system.auth.type === "header" ? system.auth.header.toLowerCase() : "authorization";

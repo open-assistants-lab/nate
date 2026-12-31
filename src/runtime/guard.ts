@@ -153,11 +153,23 @@ export function createGuard(opts: GuardOptions): Guard {
     if (action === undefined || decision.decision === "deny") {
       return denyWith(request, action, decision.decision === "deny" ? decision.reason : "Unknown action.");
     }
+    if (action.kind === "code") {
+      let all: Receipt[];
+      try {
+        all = await receipts.all();
+      } catch {
+        return { status: "failed", reason: "The receipts file could not be read, so nothing was done. Check it before trying again." };
+      }
+      const open = openUnknowns(all).find((receipt) => receipt.inputHash === changeHash(action, request.actionId, request.input));
+      if (open !== undefined) return denyWith(request, action, unresolvedReason(open.id));
+    }
     const settled = action.kind === "code"
       ? await runCode(request, action)
       : settle(action, await callAction(action, request.input, env, { timeoutMs: opts.timeoutMs, actAs: decision.actAs }), decision, false, receiptId(request.session, request.call, request.actionId));
     try {
-      await receipts.append(receiptFor(request, action, "settled", settledFields(decision, settled)));
+      // An uncertain tool run is kept as a change, so it stays open until a person resolves it.
+      const effect = settled.outcome === "unknown" ? { effect: "write" as const } : {};
+      await receipts.append(receiptFor(request, action, "settled", { ...settledFields(decision, settled), ...effect }));
     } catch {
       return { status: "failed", reason: "The result could not be recorded, so it is withheld. Check the receipts file." };
     }
@@ -166,19 +178,30 @@ export function createGuard(opts: GuardOptions): Guard {
 
   async function runCode(request: RunRequest, action: CompiledAction): Promise<Settled> {
     const tool = opts.code?.[action.id];
+    const id = receiptId(request.session, request.call, request.actionId);
     let calls = 0;
+    let changed = false;
+    if (request.call.split("/").length > MAX_TOOL_DEPTH) return failed(`${action.id} was called by too many tools in a row.`);
     try {
       const person = personFor(await opts.loadPeople(), request.personId);
       if (tool === undefined || person === undefined) return failed(`${action.id} is not available.`);
       const data = await tool(request.input, {
         person: { id: person.id, name: person.name, ids: { ...person.ids } },
         // A change made by code cannot ask anyone, so it needs a direct grant. The guard refuses it otherwise.
-        call: (actionId, input) => guard.run({ personId: request.personId, actionId, input, session: request.session, call: `${request.call}/${++calls}`, confirmed: false }),
+        call: async (actionId, input) => {
+          const result = await guard.run({ personId: request.personId, actionId, input, session: request.session, call: `${request.call}/${++calls}`, confirmed: false });
+          if (result.status === "unknown" || (result.status === "ok" && actionNamed(actionId)?.effect === "write")) changed = true;
+          return result;
+        },
       });
-      return { outcome: "ok", result: { status: "ok", data } };
+      const passed = passedOn(data);
+      if (passed === undefined) return { outcome: "ok", result: { status: "ok", data } };
+      return passed.status === "unknown" ? unknownResult(passed.reason, id) : { outcome: "failed", result: passed, reason: "The tool passed on a refusal or a failure." };
     } catch (error) {
       // The message can hold business data or a secret. It goes to the server log, never to the model.
       console.error(`[nate] ${action.id} stopped with an error`, error);
+      // Running it again would make the change again, so it waits for a person like any uncertain change.
+      if (changed) return unknownResult(`${action.id} made a change and then stopped, so the job may be half done.`, id);
       return failed(`${action.id} stopped with an error.`);
     }
   }
@@ -235,6 +258,7 @@ export function createGuard(opts: GuardOptions): Guard {
 
 function changeHash(action: CompiledAction | undefined, actionId: string, input: unknown): string {
   if (action === undefined) return inputHash(actionId, input);
+  if (action.kind === "code") return inputHash(actionId, input);
   const { target, sent } = requestIdentity(action, input);
   return inputHash(target, sent);
 }
@@ -272,7 +296,8 @@ function settle(action: CompiledAction, outcome: CallOutcome, decision: Allowed,
   if (status === 403 && action.person !== undefined) return failed(`${action.system} does not allow this person to do that. Its own administrator decides that.`, status);
   if (!succeeded) {
     const settled = failed(`${action.id} returned HTTP ${status}.`, status);
-    const explain = status === 400 || status === 422 ? explanation(action, body) : undefined;
+    // It can name what lies outside a person's scope, so only someone with every scope sees it.
+    const explain = (status === 400 || status === 422) && decision.scopes === "*" ? explanation(action, body) : undefined;
     return explain === undefined ? settled : { ...settled, result: { ...settled.result, explain } as ActionResult };
   }
   if (notJson) return failed(`${action.id} returned a reply that is not JSON.`, status);
@@ -299,6 +324,17 @@ function settle(action: CompiledAction, outcome: CallOutcome, decision: Allowed,
     return failed(filtered.reason);
   }
   return { outcome: "ok", result: { status: "ok", data: filtered.data } };
+}
+
+/** One tool calling another is normal; a chain longer than this is a loop. */
+const MAX_TOOL_DEPTH = 5;
+
+/** A tool that returns a refused, failed or uncertain result as it came. */
+function passedOn(data: unknown): Exclude<ActionResult, { status: "ok" }> | undefined {
+  if (typeof data !== "object" || data === null || Array.isArray(data)) return undefined;
+  const { status, reason } = data as { status?: unknown; reason?: unknown };
+  if ((status === "denied" || status === "failed" || status === "unknown") && typeof reason === "string") return data as Exclude<ActionResult, { status: "ok" }>;
+  return undefined;
 }
 
 const MAX_EXPLANATION = 4000;

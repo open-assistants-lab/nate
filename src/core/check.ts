@@ -208,6 +208,15 @@ function checkSignedIn(project: Project, people: People, compiled: Map<string, C
     message: `anyone the host application signs in as ${everyone.from} may use ${everyone.grants.length} action(s) here.`,
     hint: "Keep this only if that application checks each person itself on every request.",
   });
+  for (const person of Object.values(people)) {
+    if (person.ids !== undefined && Object.hasOwn(person.ids, everyone.from)) continue;
+    findings.push({
+      level: "warning",
+      where: `people.yaml: people.${person.id}`,
+      message: `${person.id} has no ${everyone.from} id, so signing in through the app gives them everyone's access instead of their own.`,
+      hint: `Add ids: { ${everyone.from}: "<their id>" }.`,
+    });
+  }
   everyone.grants.forEach((grant, index) => checkGrant(project, { ...sample, id: "signed-in" }, grant, `people.yaml: signedIn.grants[${index}]`, compiled, findings));
 }
 

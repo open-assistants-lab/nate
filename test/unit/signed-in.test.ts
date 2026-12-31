@@ -32,7 +32,7 @@ async function setup(t: TestContext, code: Record<string, CodeTool> = {}, reply:
   const receipts = new ReceiptLog(join(await mkdtemp(join(tmpdir(), "nate-signed-")), "r.jsonl"));
   const guard = createGuard({ config: { business: "b", timezone: "UTC", assistant: "a", name: "A", revision: "r", actions }, loadPeople: async () => parsePeople(people), receipts, env: {}, code });
   let n = 0;
-  return { seen, receipts, setPeople: (text: string) => { people = text; }, run: (personId: string, actionId: string, input: object = {}) => guard.run({ personId, actionId, input, session: "s", call: `c${++n}`, confirmed: false }) };
+  return { seen, guard, receipts, setPeople: (text: string) => { people = text; }, run: (personId: string, actionId: string, input: object = {}) => guard.run({ personId, actionId, input, session: "s", call: `c${++n}`, confirmed: false }) };
 }
 
 test("anyone the application signed in can use what it checks itself, under their own id", async (t) => {
@@ -98,4 +98,51 @@ test("a refusal explains itself only through the fields the engineer named", asy
   assert.doesNotMatch(JSON.stringify(result), /owes/);
   const down = await setup(t, {}, { status: 500, body: { errors: ["stack trace"] } });
   assert.doesNotMatch(JSON.stringify(await down.run("hub:u7", "hub.list")), /stack/);
+});
+
+test("a tool that stops after making a change is unknown, and is not run again until someone has looked", async (t) => {
+  t.mock.method(console, "error", () => undefined);
+  let runs = 0;
+  const s = await setup(t, { "own.peek": async (_input, ctx) => { runs++; await ctx.call("hub.save", {}); throw new Error("later step"); } });
+  const first = await s.run("hub:u7", "own.peek", { id: "x" }) as { status: string; receipt: string };
+  assert.equal(first.status, "unknown");
+  assert.equal((await s.run("hub:u7", "own.peek", { id: "x" })).status, "denied");
+  assert.equal(runs, 1);
+  assert.equal(s.seen.length, 1);
+  await s.guard.resolve(first.receipt, "did_not_happen", "maria");
+  assert.equal((await s.run("hub:u7", "own.peek", { id: "x" })).status, "unknown");
+  assert.equal(runs, 2);
+});
+
+test("a tool that stops after only reading has simply failed, and can be tried again", async (t) => {
+  t.mock.method(console, "error", () => undefined);
+  const s = await setup(t, { "own.peek": async (_input, ctx) => { await ctx.call("hub.list", {}); await ctx.call("hub.send", {}); throw new Error("x"); } });
+  for (let i = 0; i < 2; i++) assert.equal((await s.run("hub:u7", "own.peek")).status, "failed");
+});
+
+test("a refusal or an uncertain change inside a tool is not dressed up as success", async (t) => {
+  const s = await setup(t, { "own.peek": async (_input, ctx) => ctx.call("plain.list", {}) });
+  assert.equal((await s.run("hub:u7", "own.peek")).status, "denied");
+  const u = await setup(t, { "own.peek": async (_input, ctx) => ctx.call("hub.save", {}) }, { status: 500, body: {} });
+  const result = await u.run("hub:u7", "own.peek") as { status: string; receipt?: string };
+  assert.equal(result.status, "unknown");
+  assert.ok(result.receipt);
+});
+
+test("tools cannot call each other without end", async (t) => {
+  t.mock.method(console, "error", () => undefined);
+  let runs = 0;
+  const s = await setup(t, { "own.peek": async (_input, ctx) => { runs++; return ctx.call("own.peek", {}); } });
+  assert.equal((await s.run("hub:u7", "own.peek")).status, "failed");
+  assert.ok(runs <= 6, String(runs));
+});
+
+test("an explanation is kept from someone limited to a scope, because it may name others", async (t) => {
+  const s = await setup(t, {}, { status: 400, body: { errors: ["use north or harbour"] } });
+  s.setPeople('people:\n  maria: { name: M, ids: { hub: u1 }, grants: [{ action: hub.list, scopes: [north] }] }\n');
+  assert.doesNotMatch(JSON.stringify(await s.run("maria", "hub.list")), /harbour/);
+});
+
+test("nobody can be listed under the name that stands for everyone", () => {
+  assert.throws(() => parsePeople("people:\n  signed-in: { name: X }\n"), /signed-in/);
 });
