@@ -1,7 +1,7 @@
 /** An assistant that runs beside the business system on one server, over that server's own Docker network. */
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import YAML from "yaml";
@@ -44,4 +44,21 @@ test("a port that browsers and Node refuse to call is rejected when it is chosen
   const file = (port: number) => AssistantFileSchema.safeParse({ name: "A", purpose: "B", actions: [], port });
   assert.equal(file(4180).success, true);
   for (const port of [4190, 5060, 6667]) assert.match(JSON.stringify(file(port).error?.issues), /browsers and Node refuse/);
+});
+
+test("an assistant with only its own tools can be packaged, with their files", async (t) => {
+  const root = await harbourProject("http://127.0.0.1:1");
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const dir = join(root, "assistants/stock_checker");
+  await writeFile(join(dir, "assistant.yaml"), "name: S\npurpose: P\nactions: []\ntools: [hello]\n");
+  await mkdir(join(dir, "tools"));
+  await writeFile(join(dir, "tools/hello.ts"), "export default { description: 'Hi', async run() { return 'hi'; } };\n");
+  const before = compileAssistant(await loadProject(root), "stock_checker").revision;
+  await createRelease(root);
+  const built = await buildPackage(root);
+  assert.match(await readFile(join(built.dir, "apps/stock_checker/agent/lib/own/hello.ts"), "utf8"), /'hi'/);
+  await writeFile(join(dir, "tools/hello.ts"), "export default { description: 'Hi', async run() { return 'changed'; } };\n");
+  assert.notEqual(compileAssistant(await loadProject(root), "stock_checker").revision, before, "changed code is a changed assistant");
+  await rm(join(dir, "tools/hello.ts"));
+  await assert.rejects(loadProject(root), /hello has no file/);
 });

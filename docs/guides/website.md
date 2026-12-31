@@ -144,3 +144,7 @@ Its person picker is a stand-in for a real login. It lists the people in `people
 ## Requests from other websites
 
 Your sign-in and message routes need the protection any login needs. Accept only `application/json`, refuse an `Origin` that is not your own, use `HttpOnly`, `Secure` and `SameSite` cookies, and serve the site over HTTPS. The example does the first two. It leaves out `Secure`, because it runs on plain HTTP on your own machine.
+
+## If your app's users are not listed in people.yaml
+
+Run `nate signed-in hub`, then add two things to the token: `from: "hub"`, and your own user id as `sub`. Nate treats that person as `hub:<your id>` and sends the id to every system connected with `--person <header>:hub`. Only do this when that system checks each person itself on every request. Nobody gets in without `from`, and a token with `from` can never pass as a listed person.

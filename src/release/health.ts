@@ -1,4 +1,5 @@
-import type { People } from "../runtime/index.ts";
+import { SIGNED_IN, signedInId, type People } from "../runtime/index.ts";
+import { tokenSubject } from "../server/local.ts";
 import { mintWebToken } from "../runtime/web-token.ts";
 
 /**
@@ -30,11 +31,14 @@ export async function serviceHealth(opts: { port: number; assistant: string; sec
   await closed.body?.cancel();
   if (closed.status !== 401) return "not ours";
 
-  const person = Object.keys(opts.people).sort()[0];
+  const listed = Object.keys(opts.people).sort()[0];
+  const everyone = opts.people[SIGNED_IN];
+  // The session asked for does not exist, so this id is never used for anything.
+  const person = listed ?? (everyone === undefined ? undefined : signedInId(everyone.from, "nate-status"));
   if (opts.secret === undefined || person === undefined) return "unverified";
   let token: string;
   try {
-    token = mintWebToken({ person, assistant: opts.assistant, secret: opts.secret, lifetimeS: CHECK_TOKEN_LIFETIME_S });
+    token = mintWebToken({ ...tokenSubject(person), assistant: opts.assistant, secret: opts.secret, lifetimeS: CHECK_TOKEN_LIFETIME_S });
   } catch {
     return "unverified";
   }

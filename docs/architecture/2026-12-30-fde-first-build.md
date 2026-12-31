@@ -47,6 +47,8 @@ acme/
 13. **A list says whether it is whole.** Each list result carries `coverage`: `complete` when the reply's `response.complete` field has its value, for example `response: { complete: { field: hasMore, equals: false } }`, `incomplete` when the field has another value, and `unknown` when the setting or the field is absent. The field, its value, cursors and totals never reach the model. The assistant may only say that a list may be partial when coverage is not `complete`.
 14. **When the business system has its own access rules, it decides.** Nate sends the verified person's id in the header the system expects, on every call. No input can change it, a person without an id is refused before anything is sent, and a changed id closes old conversations. This is only as safe as the system's trust in that header: it must accept it from Nate's login alone.
 15. **A list cut to one person's access says so,** whether Nate or the system cut it, and in the same words every time. Otherwise "not in the list" reads as "all is well".
+16. **Everyone the business's app signs in can be let in without listing them,** but only to systems that are told who is asking and decide for themselves. Such a person is always `hub:<id>`, which no listed name can be, and a listed person keeps exactly their own access.
+17. **The engineer's own tools are trusted code.** Nate checks who may use one, its inputs, and every business call it makes, as the same person. A change inside one needs a `direct` grant, because nobody can be asked. Nate does not check what else the code does.
 
 ## Parts
 

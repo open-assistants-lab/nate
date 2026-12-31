@@ -169,7 +169,7 @@ function assistantEnv(project: Project, assistant: string, config: CompiledAssis
     add(env);
   }
   // Local runs use the address as written. The container gets its own, which .env can replace.
-  const addresses: [string, string][] = [...new Set(config.actions.map((action) => action.system))].sort()
+  const addresses: [string, string][] = [...new Set(config.actions.filter((action) => action.kind !== "code").map((action) => action.system))].sort()
     .map((id) => [`NATE_${id.toUpperCase()}`, project.systems[id]!.file.baseUrl]);
   if (project.nate.model.baseUrl !== undefined) addresses.push(["MODEL", project.nate.model.baseUrl]);
   for (const [prefix, url] of addresses) {

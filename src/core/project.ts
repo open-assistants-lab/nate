@@ -158,14 +158,15 @@ export function compileAssistant(project: Project, id: string): CompiledAssistan
     }
 
     const compiled = compileAction(project, systemId, system, actionName, definition);
-    const owner = toolOwners.get(compiled.toolName);
+    // A hidden action never becomes a tool, so the engineer's tool in front of it can have its name.
+    const owner = hidden.has(ref) ? undefined : toolOwners.get(compiled.toolName);
     if (owner !== undefined) {
       throw new ProjectError(`${assistantFile}: "${ref}" and "${owner}" would both become the tool ${compiled.toolName}.`, {
         file: join(project.root, assistantFile),
         hint: "Rename one action, or one system, so the tool names differ."
       });
     }
-    toolOwners.set(compiled.toolName, ref);
+    if (!hidden.has(ref)) toolOwners.set(compiled.toolName, ref);
     actions.push(hidden.has(ref) ? { ...compiled, hidden: true } : compiled);
   }
   for (const name of assistant.file.tools ?? []) {
