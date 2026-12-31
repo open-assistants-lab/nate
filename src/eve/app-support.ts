@@ -104,7 +104,19 @@ function turnContext(config: CompiledAssistant, person: Person): string {
   const now = new Intl.DateTimeFormat("en-CA", {
     timeZone: config.timezone, weekday: "long", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false,
   }).format(new Date());
-  return `It is now ${now} in ${config.timezone}. You are talking to ${person.name}.`;
+  return `It is now ${now} in ${config.timezone}. You are talking to ${person.name}. Here they can use: ${describeAccess(config, person)}.`;
+}
+
+/** What this person can do through this assistant, so the model offers that and nothing more. The guard still decides. */
+export function describeAccess(config: CompiledAssistant, person: Person): string {
+  const lines = config.actions.flatMap((action) => person.grants.filter((grant) => grant.action === action.id).map((grant) => {
+    const limits = [
+      ...(grant.scopes === "*" ? [] : [`${grant.scopes.join(", ")} only`]),
+      ...(action.effect === "write" && grant.mode !== "direct" ? ["asks to confirm"] : []),
+    ];
+    return `${action.toolName}${limits.length === 0 ? "" : ` (${limits.join(", ")})`}`;
+  }));
+  return lines.length === 0 ? "nothing yet" : [...new Set(lines)].join("; ");
 }
 
 /** For a website or app that has already signed the person in. See `mintWebToken`. */

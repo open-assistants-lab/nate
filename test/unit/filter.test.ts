@@ -121,7 +121,7 @@ describe("filterResponse: row lists", () => {
     assert.equal(filterResponse(action, body, ["north"]).ok, false);
     assert.deepEqual(filterResponse(action, body, "*"), { ok: true, data: { items: body.counts, coverage: "unknown" } });
     const trusted = { ...action, response: { items: "counts", systemChecksScope: true } };
-    assert.deepEqual(filterResponse(trusted, body, ["north"]), { ok: true, data: { items: body.counts, coverage: "unknown" } });
+    assert.deepEqual(filterResponse(trusted, body, ["north"]), { ok: true, data: { items: body.counts, coverage: "unknown", shows: "only what this person may see" } });
   });
 });
 

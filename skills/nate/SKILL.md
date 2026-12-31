@@ -11,7 +11,14 @@ Run every command with `--json` and read `ok`, `error.hint` and `next`. `nate <c
 
 ## Before you start
 
-Ask the person for what you cannot find: the business name and time zone, the API description (OpenAPI 3 file or URL), who will use the assistant, and what each of them may see and change. Do not guess access.
+Every job is one of two things: **get certain information**, or **make a certain change**. Settle these four with the person first, and do not guess:
+
+1. What do you need to know, or what do you need changed? Ask for one real example and what a good result looks like.
+2. Where does it live? Which system, and its API description (OpenAPI 3 file or URL).
+3. Who may see it, or change it? For a change: who confirms it?
+4. How will we know it is right? For information: what must never be missed, and how would they check it today. For a change: which reply or screen proves it happened.
+
+Also ask for the business name and time zone. Start with one job, not the whole business.
 
 Never ask for a secret in chat, read `.env`, or print it. Tell the person which variable to set in `.env` and let them do it.
 
@@ -28,14 +35,15 @@ nate check
 ```
 
 - `--scope` names the input that says which site, account or region a request is about. It is what lets one shared login serve people with different access. Without it, only people with `--scope '*'` can use the action.
-- `connect` adds reads only. Add a change by name: `--write setPrice`.
+- `connect` adds reads only. Add a change by name: `--write setPrice`. Some systems search with POST: after checking that it changes nothing, connect it with `--read listThings`.
+- **If the system keeps its own access rules**, let it decide. `--person X-User-Id:hub` names the header that tells it who is asking, and `nate person maria --name Maria --id hub=<their id there>` gives each person theirs. Then grant `--scope '*'`: the system returns only what that person may see. Use this only when the system trusts that header from this login and no one else can send it.
 - Read `systems/<id>.yaml` after connecting, and remove what staff should not see or send. This is the most common mistake. `response.fields` limits what comes back; `inputs` limits what can be sent. A confidential value such as cost often appears in both.
-- Two settings tell Nate what a reply proves. `response.success` names the reply field that confirms a change, for example `response: { success: { field: saved, equals: true } }`; without it a change counts as accepted when the business system answers without an error. A reply that does not clearly say yes or no is `unknown` (see Changes). `response.complete` names the field that proves a list holds every row, for example `response: { complete: { field: hasMore, equals: false } }`; without it the assistant is told the list may be partial. `connect` suggests both from the reply schema, and `nate check` warns until they are set.
+- Two settings tell Nate what a reply proves. `response.success` names the reply field that confirms a change, for example `response: { success: { field: saved, equals: true } }`; without it a change counts as accepted when the business system answers without an error. A reply that does not clearly say yes or no is `unknown` (see Changes). `response.complete` names the field that proves a list holds every row, for example `response: { complete: { field: hasMore, equals: false } }`; without it the assistant is told the list may be partial. If the reply gives a total instead, use `{ field: total, countsRows: true }`. `connect` suggests both from the reply schema, and `nate check` warns until they are set.
 - For one person, narrow further with `--field` on `nate allow`.
 - An API on your own machine works as `http://127.0.0.1:<port>` both locally and once deployed: Nate translates the address for the container. If the server should use a different address, set `NATE_<SYSTEM>_DEPLOYED_BASE_URL` in `.env`.
 - To add an action after connecting, copy one in `systems/<id>.yaml` and change its `operation`. `connect` does not run twice for one system.
 - A change (write) can belong to only one assistant. Reads can be shared.
-- Write `assistants/<id>/instructions.md` in the business's own words: what counts as late, what to say when something is missing, what to leave to a person.
+- Write `assistants/<id>/instructions.md` in the business's own words: what counts as late, what to say when something is missing, what to leave to a person. If the system returns a limited number of rows, say which narrow requests to make, such as "for approvals, ask with status submitted". Otherwise the assistant may count from a list that was cut short.
 
 ## Try it
 

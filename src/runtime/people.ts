@@ -5,7 +5,7 @@ import { canonicalJson } from "./canonical.ts";
 import type { Grant, People, Person } from "./types.ts";
 
 const PERSON_ID = /^[a-z][a-z0-9_-]*$/;
-const PERSON_KEYS = ["name", "telegram", "grants"];
+const PERSON_KEYS = ["name", "telegram", "ids", "grants"];
 const GRANT_KEYS = ["action", "scopes", "fields", "mode"];
 
 export function parsePeople(text: string): People {
@@ -17,6 +17,7 @@ export function parsePeople(text: string): People {
   // Null prototype, so an id such as "constructor" never finds an inherited property.
   const people: People = Object.create(null);
   const telegramOwners = new Map<string, string>();
+  const idOwners = new Map<string, string>();
   for (const [id, raw] of Object.entries(root.people)) {
     if (!PERSON_ID.test(id)) {
       throw new Error(`people.${id}: person ids must match ${PERSON_ID.source} (lower-case letters, digits, _ and -).`);
@@ -28,6 +29,12 @@ export function parsePeople(text: string): People {
         throw new Error(`people.${id}.telegram: "${person.telegram}" is already used by people.${owner}. Each telegram id may belong to one person.`);
       }
       telegramOwners.set(person.telegram, id);
+    }
+    for (const [system, value] of Object.entries(person.ids ?? {})) {
+      const key = canonicalJson([system, value]);
+      const owner = idOwners.get(key);
+      if (owner !== undefined) throw new Error(`people.${id}.ids.${system}: already used by people.${owner}. Each id may belong to one person.`);
+      idOwners.set(key, id);
     }
     people[id] = person;
   }
@@ -46,7 +53,9 @@ export function accessFingerprint(person: Person): string {
     fields: grant.fields === undefined ? null : [...new Set(grant.fields)].sort(),
     mode: grant.mode ?? "confirm",
   })).sort();
-  return createHash("sha256").update(canonicalJson(grants)).digest("hex").slice(0, 16);
+  // Whoever the business system sees is part of the access. Without ids the value is what it always was.
+  const access = person.ids === undefined ? grants : { grants, ids: person.ids };
+  return createHash("sha256").update(canonicalJson(access)).digest("hex").slice(0, 16);
 }
 
 function parsePerson(id: string, raw: unknown): Person {
@@ -62,6 +71,16 @@ function parsePerson(id: string, raw: unknown): Person {
       throw new Error(`${where}.telegram: must be a quoted string of digits, for example "1001".`);
     }
     person.telegram = raw.telegram;
+  }
+  if (raw.ids !== undefined) {
+    if (!isMap(raw.ids)) throw new Error(`${where}.ids: must be a mapping such as { hub: "123" }.`);
+    const ids: Record<string, string> = Object.create(null) as Record<string, string>;
+    for (const [system, value] of Object.entries(raw.ids)) {
+      // It is sent as a header, so only plain visible characters.
+      if (typeof value !== "string" || !/^[\x21-\x7e]+$/.test(value)) throw new Error(`${where}.ids.${system}: must be quoted text without spaces or line breaks.`);
+      ids[system] = value;
+    }
+    person.ids = ids;
   }
   if (raw.grants !== undefined) {
     if (!Array.isArray(raw.grants)) throw new Error(`${where}.grants: must be a list.`);

@@ -28,6 +28,8 @@ export interface CompiledAction {
   path: string;
   baseUrl: string;
   auth: SystemAuth;
+  /** For a system with its own access rules: the header that names who is asking, and which of their ids it takes. */
+  person?: SystemPerson;
   params: ActionParam[];
   /** Input that carries the scope (a site, account or region). Absent: the action cannot be limited by scope. */
   scopeParam?: string;
@@ -42,9 +44,15 @@ export interface CompiledAction {
     systemChecksScope?: boolean;
     /** Writes only. The reply field that must hold this value before a 2xx reply counts as a confirmed change. */
     success?: { field: string; equals: string | number | boolean };
-    /** Lists only. The reply field whose value proves the reply holds every row. Absent: coverage is unknown. */
-    complete?: { field: string; equals: string | number | boolean | null };
+    /** Lists only. The reply field whose value proves the reply holds every row. Absent: coverage is unknown. `countsRows`: the field counts every row there is. */
+    complete?: { field: string; equals: string | number | boolean | null } | { field: string; countsRows: true };
   };
+}
+
+export interface SystemPerson {
+  header: string;
+  /** Key into `Person.ids`. */
+  id: string;
 }
 
 export type SystemAuth =
@@ -77,13 +85,15 @@ export interface Person {
   name: string;
   /** Telegram numeric user id, as a string. */
   telegram?: string;
+  /** This person's id in each business system that needs to know who is asking. */
+  ids?: Record<string, string>;
   grants: Grant[];
 }
 
 export type People = Record<string, Person>;
 
 export type Decision =
-  | { decision: "allow" | "confirm"; scopes: string[] | "*"; fields?: string[] }
+  | { decision: "allow" | "confirm"; scopes: string[] | "*"; fields?: string[]; actAs?: string }
   | { decision: "deny"; reason: string };
 
 export type ActionResult =

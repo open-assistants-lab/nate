@@ -10,6 +10,8 @@ export type CallOutcome =
 export interface CallOptions {
   timeoutMs?: number;
   idempotencyKey?: string;
+  /** The person's id in the business system. Required when the action names who is asking. */
+  actAs?: string;
 }
 
 const DEFAULT_TIMEOUT_MS = 20_000;
@@ -51,8 +53,8 @@ export function requestIdentity(action: CompiledAction, input: unknown): { targe
 }
 
 /** Why this request could never be sent, or undefined. Checked before an attempt is recorded. */
-export function requestProblem(action: CompiledAction, input: unknown, env: Record<string, string | undefined>): string | undefined {
-  const prepared = prepareRequest(action, input, env, {});
+export function requestProblem(action: CompiledAction, input: unknown, env: Record<string, string | undefined>, actAs?: string): string | undefined {
+  const prepared = prepareRequest(action, input, env, { actAs });
   return "reason" in prepared ? prepared.reason : undefined;
 }
 
@@ -165,6 +167,10 @@ function buildRequest(
   }
   // Set after the inputs, so no input can replace them.
   headers.set("accept", "application/json");
+  if (action.person !== undefined) {
+    if (opts.actAs === undefined) return { reason: `${action.id} needs to say who is asking. Nothing was sent.` };
+    headers.set(action.person.header, opts.actAs);
+  }
 
   const auth = action.auth;
   if (auth.type !== "none") {

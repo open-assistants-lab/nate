@@ -13,6 +13,7 @@ export interface AddPersonOptions {
   id: string;
   name: string;
   telegram?: string;
+  ids?: Record<string, string>;
 }
 
 export interface AllowOptions {
@@ -60,7 +61,7 @@ export async function addPerson(root: string, opts: AddPersonOptions): Promise<v
       });
     }
     openCollection(doc, ["people"], "map");
-    const person = { name: opts.name, ...(opts.telegram === undefined ? {} : { telegram: opts.telegram }) };
+    const person = { name: opts.name, ...(opts.telegram === undefined ? {} : { telegram: opts.telegram }), ...(opts.ids === undefined ? {} : { ids: opts.ids }) };
     doc.setIn(["people", opts.id], doc.createNode(person));
     return true;
   });

@@ -45,6 +45,8 @@ acme/
 11. Importing an API enables reads only. Each write is named explicitly.
 12. **A reply proves only what it says.** With `response.success` set, for example `response: { success: { field: saved, equals: true } }`, a 2xx reply with another value there is `failed`, and one without the field is `unknown`. Without it, a 2xx reply that reports an error (`success: false`, `ok: false`, or a non-empty `error` or `errors`) and an HTTP 202 are `unknown`, so nobody repeats a change that may have happened. `ok` means the business system answered that it accepted the change. The note "The change was accepted" is used only when `response.success` confirmed it.
 13. **A list says whether it is whole.** Each list result carries `coverage`: `complete` when the reply's `response.complete` field has its value, for example `response: { complete: { field: hasMore, equals: false } }`, `incomplete` when the field has another value, and `unknown` when the setting or the field is absent. The field, its value, cursors and totals never reach the model. The assistant may only say that a list may be partial when coverage is not `complete`.
+14. **When the business system has its own access rules, it decides.** Nate sends the verified person's id in the header the system expects, on every call. No input can change it, a person without an id is refused before anything is sent, and a changed id closes old conversations. This is only as safe as the system's trust in that header: it must accept it from Nate's login alone.
+15. **A list cut to one person's access says so,** whether Nate or the system cut it, and in the same words every time. Otherwise "not in the list" reads as "all is well".
 
 ## Parts
 

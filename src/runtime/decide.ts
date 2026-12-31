@@ -30,7 +30,13 @@ export function decide(person: Person | undefined, action: CompiledAction | unde
   const fields = effectiveFields(action, covering.grants);
   if (fields === "empty") return deny(`None of the fields you may see for ${action.id} are returned by this action.`);
 
-  const result = { scopes: covering.scopes, ...(fields === undefined ? {} : { fields }) };
+  let actAs: string | undefined;
+  if (action.person !== undefined) {
+    actAs = person.ids !== undefined && Object.hasOwn(person.ids, action.person.id) ? person.ids[action.person.id] : undefined;
+    if (actAs === undefined) return deny(`${person.id} has no ${action.person.id} id in people.yaml, so ${action.system} cannot tell who is asking.`);
+  }
+
+  const result = { ...(actAs === undefined ? {} : { actAs }), scopes: covering.scopes, ...(fields === undefined ? {} : { fields }) };
   const direct = covering.grants.some((grant) => grant.mode === "direct");
   return action.effect === "read" || direct ? { decision: "allow", ...result } : { decision: "confirm", ...result };
 }

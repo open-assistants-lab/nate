@@ -51,6 +51,8 @@ export const connectCommand: Command = {
     auth: { type: "string", placeholder: "<auth>", description: "none, bearer:ENV or header:Name:ENV. ENV names a variable in .env." },
     scope: { type: "string", placeholder: "<input>", description: "The input that carries the scope, such as siteId." },
     write: { type: "string", multiple: true, placeholder: "<operation>", description: "A write to include, by operationId or METHOD /path. Writes are off unless named." },
+    read: { type: "string", multiple: true, placeholder: "<operation>", description: "A POST that only searches, to connect as a read. Check that it changes nothing." },
+    person: { type: "string", placeholder: "<header:id>", description: "For a system with its own access rules: the header that says who is asking, and a name for that id, such as X-User-Id:hub." },
     only: { type: "string", multiple: true, placeholder: "<operation>", description: "Connect only these reads. Default: every GET." },
   },
   args: [{ name: "system" }],
@@ -59,6 +61,8 @@ export const connectCommand: Command = {
     const spec = args.required("spec");
     const auth = parseAuth(args.required("auth"));
     const only = args.strings("only");
+    const who = args.string("person")?.split(":");
+    if (who !== undefined && (who.length !== 2 || !who[0] || !who[1])) throw new UsageError("--person must be Header:id, such as X-User-Id:hub.", "Then give each person theirs: nate person maria --name Maria --id hub=<their id>.");
     const root = await projectRoot(args, ctx);
     const result: ConnectResult = await connectSystem(root, {
       id,
@@ -67,6 +71,8 @@ export const connectCommand: Command = {
       ...(args.string("base-url") === undefined ? {} : { baseUrl: args.string("base-url") }),
       ...(args.string("scope") === undefined ? {} : { scopeParam: args.string("scope") }),
       writes: args.strings("write"),
+      reads: args.strings("read"),
+      ...(who === undefined ? {} : { person: { header: who[0]!, id: who[1]! } }),
       ...(only.length === 0 ? {} : { operations: only }),
     });
     const reads = result.added.filter((item) => item.effect === "read").map((item) => item.action);
@@ -82,7 +88,7 @@ export const connectCommand: Command = {
         ...result.warnings.map((warning) => `  warning: ${warning}`),
       ],
       data: { file: result.file, added: result.added, skipped: result.skipped, warnings: result.warnings },
-      next: `nate add <assistant> --name <name> --purpose <purpose> --action ${id}.${first}`,
+      next: `nate add <assistant> --name <name> --purpose <purpose> --action ${first.includes(".") ? first : `${id}.${first}`}`,
     };
   },
 };

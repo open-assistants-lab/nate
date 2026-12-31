@@ -141,7 +141,7 @@ export function createGuard(opts: GuardOptions): Guard {
     if (action === undefined || decision.decision === "deny") {
       return denyWith(request, action, decision.decision === "deny" ? decision.reason : "Unknown action.");
     }
-    const outcome = await callAction(action, request.input, env, { timeoutMs: opts.timeoutMs });
+    const outcome = await callAction(action, request.input, env, { timeoutMs: opts.timeoutMs, actAs: decision.actAs });
     const settled = settle(action, outcome, decision, false, receiptId(request.session, request.call, request.actionId));
     try {
       await receipts.append(receiptFor(request, action, "settled", settledFields(decision, settled)));
@@ -176,7 +176,7 @@ export function createGuard(opts: GuardOptions): Guard {
       return { status: "ok", data: { note: reason } };
     }
 
-    const problem = requestProblem(action, request.input, env);
+    const problem = requestProblem(action, request.input, env, decision.actAs);
     if (problem !== undefined) {
       const settled = failed(problem);
       await receipts.append(receiptFor(request, action, "settled", settledFields(decision, settled))).catch(() => undefined);
@@ -190,7 +190,7 @@ export function createGuard(opts: GuardOptions): Guard {
       return { status: "failed", reason: "The attempt could not be recorded, so nothing was sent. Check the receipts file." };
     }
 
-    const outcome = await callAction(action, request.input, env, { timeoutMs: opts.timeoutMs, idempotencyKey: id });
+    const outcome = await callAction(action, request.input, env, { timeoutMs: opts.timeoutMs, idempotencyKey: id, actAs: decision.actAs });
     const settled = settle(action, outcome, decision, true, id);
     try {
       await receipts.append(receiptFor(request, action, "settled", settledFields(decision, settled)));
@@ -237,6 +237,7 @@ function settle(action: CompiledAction, outcome: CallOutcome, decision: Allowed,
   }
   // The same words as for a record outside their scope, so neither reveals what exists.
   if (!isWrite && status === 404 && decision.scopes !== "*") return failed(NOT_FOUND);
+  if (status === 403 && action.person !== undefined) return failed(`${action.system} does not allow this person to do that. Its own administrator decides that.`, status);
   if (!succeeded) return failed(`${action.id} returned HTTP ${status}.`, status);
   if (notJson) return failed(`${action.id} returned a reply that is not JSON.`, status);
 

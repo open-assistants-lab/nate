@@ -1,12 +1,12 @@
 # Nate
 
-Build and operate AI agents where your business already works.
+**Let AI get certain information from your business systems, or make a certain change in them, safely.** The model does the thinking. Nate controls what it can touch.
 
-Nate is Open Assistants Lab’s proposed self-hosted platform for engineers to deploy AI solutions for a business quickly. Business owners should be able to extend them too. Staff use their existing applications and channels. Nate is where the people responsible for those agents configure, test and operate them.
+Nate is Open Assistants Lab’s self-hosted toolkit for engineers to deploy AI assistants into a business quickly. Business owners should be able to extend them too. Staff use their existing applications and channels. Nate is where the people responsible for those agents configure, test and operate them.
 
 **Work through the agent you already use.** Engineers could drive Nate from Etti, Claude Code, Codex, Pi or OpenCode; owners from Ade, Muse, dots or Claude Duet. This is the intended direction, not current support.
 
-**Status: early build, on a local branch.** The engineer's path works on made-up data: connect a business system, set access, try questions, test, and package for a server. Nothing is published, and it has not run against a real business system or a real model.
+**Status: early build.** The engineer's path works on made-up data: connect a business system, set access, try questions, test, and package for a server. Nothing is published. It has answered questions through a real model on made-up data, and has not run against a real business system.
 
 ## Try it
 

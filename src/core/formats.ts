@@ -85,7 +85,10 @@ const ResponseSchema = z.strictObject({
   systemChecksScope: z.boolean().optional(),
   fields: z.array(NonEmpty).optional(),
   success: z.strictObject({ field: NonEmpty, equals: z.union([z.string(), z.number(), z.boolean()]) }).optional(),
-  complete: z.strictObject({ field: NonEmpty, equals: z.union([z.string(), z.number(), z.boolean(), z.null()]) }).optional()
+  complete: z.union([
+    z.strictObject({ field: NonEmpty, equals: z.union([z.string(), z.number(), z.boolean(), z.null()]) }),
+    z.strictObject({ field: NonEmpty, countsRows: z.literal(true) })
+  ]).optional()
 });
 
 export const SystemActionSchema = z.strictObject({
@@ -103,7 +106,16 @@ export const SystemFileSchema = z.strictObject({
   spec: SpecPathSchema,
   baseUrl: HttpUrlSchema,
   auth: SystemAuthSchema,
+  /** The system keeps its own access rules and must be told who is asking. */
+  person: z.strictObject({ header: z.string().regex(/^[A-Za-z0-9-]+$/, "use a header name such as X-User-Id"), id: IdSchema }).optional(),
   actions: z.record(IdSchema, SystemActionSchema).default({})
+}).superRefine((system, ctx) => {
+  const header = system.person?.header.toLowerCase();
+  if (header === undefined) return;
+  const login = system.auth.type === "header" ? system.auth.header.toLowerCase() : "authorization";
+  if (header === login || ["accept", "content-type", "idempotency-key", "host"].includes(header)) {
+    ctx.addIssue({ code: "custom", path: ["person", "header"], message: "must differ from the login header and the standard headers", params: { hint: "Use the header in which the system expects the person's id." } });
+  }
 });
 
 export const AssistantFileSchema = z.strictObject({

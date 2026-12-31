@@ -76,7 +76,7 @@ describe("connectSystem", () => {
     const result = await connectSystem(root, { id: "stock", specText: await readFixture("stock.openapi.json"), auth: bearer });
     assert.deepEqual(result.added.map((added) => added.action), ["list_counts", "list_sites"]);
     assert.deepEqual(result.skipped, [
-      { operation: "setPrice", reason: "write: name it explicitly to include it" }
+      { operation: "setPrice", reason: "write: name it explicitly to include it, or as a read if it only searches" }
     ]);
   });
 
@@ -238,5 +238,29 @@ describe("connectSystem", () => {
     const project = await loadProject(root);
     assert.equal(project.systems.sites?.spec.version, "3.0");
     assert.equal(project.systems.sites?.spec.servers[0], "https://yaml.example.com");
+  });
+});
+
+describe("connectSystem: an application that keeps its own access rules", () => {
+  const spec = specWith({ "/tools/list": { post: { operationId: "listThings", summary: "List", requestBody: { content: { "application/json": { schema: { type: "object", properties: { limit: { type: "integer" } } } } } }, responses: { 200: { description: "ok" } } } } });
+
+  it("connects a POST search as a read only when it is named as one, and records who is asking", async (t) => {
+    const root = await emptyProject(t);
+    const result = await connectSystem(root, { id: "hub", specText: spec, auth: bearer, reads: ["listThings"], person: { header: "X-User-Id", id: "hub" } });
+    assert.deepEqual(result.added, [{ action: "list_things", effect: "read" }]);
+    await writeFiles(root, { "people.yaml": "people: {}\n", "assistants/a/assistant.yaml": "name: A\npurpose: B\nactions: [hub.list_things]\n", "assistants/a/instructions.md": "x\n", "assistants/a/tests.yaml": "tests: []\n" });
+    const [action] = compileAssistant(await loadProject(root), "a").actions;
+    assert.equal(action!.effect, "read");
+    assert.deepEqual(action!.person, { header: "X-User-Id", id: "hub" });
+  });
+
+  it("refuses one operation named as both a read and a change", async (t) => {
+    const root = await emptyProject(t);
+    await assert.rejects(connectSystem(root, { id: "hub", specText: spec, auth: bearer, reads: ["listThings"], writes: ["listThings"] }), /both/);
+  });
+
+  it("refuses a person header that is also the login header", async (t) => {
+    const root = await emptyProject(t);
+    await assert.rejects(connectSystem(root, { id: "hub", specText: spec, auth: { type: "header", header: "X-Key", env: "K" }, reads: ["listThings"], person: { header: "x-key", id: "hub" } }), /login/);
   });
 });

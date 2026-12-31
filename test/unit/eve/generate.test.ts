@@ -20,6 +20,6 @@ describe("generateEveApp: instructions the assistant follows", () => {
     assert.match(text, /Only say a change was made when its result has status "ok"\. That means the business system answered that it accepted the change\./);
     assert.match(text, /coverage is "incomplete" or "unknown"/);
     assert.match(text, /may be partial/);
-    assert.match(text, /Never say that something is missing, that there is nothing, or give a total from it\./);
+    assert.match(text, /Never say that something is missing, that there is nothing, or give a total or a count from it\./);
   });
 });

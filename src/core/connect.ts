@@ -19,6 +19,10 @@ export interface ConnectOptions {
   scopeParam?: string;
   /** Write operations to include, by operationId or `METHOD /path`. */
   writes?: string[];
+  /** POST searches that change nothing, connected as reads. Everything else that is not a GET stays a change. */
+  reads?: string[];
+  /** How the system learns who is asking, when it keeps its own access rules. */
+  person?: SystemFile["person"];
   /** When given, only these GET operations are connected. */
   operations?: string[];
 }
@@ -59,8 +63,9 @@ export async function connectSystem(root: string, opts: ConnectOptions): Promise
   const doc = parseOpenApi(opts.specText);
   const operations = listOperations(doc);
   const writes = opts.writes ?? [];
+  const reads = opts.reads ?? [];
   const selected = opts.operations;
-  for (const named of [...writes, ...(selected ?? [])]) {
+  for (const named of [...writes, ...reads, ...(selected ?? [])]) {
     const operation = findNamed(operations, named);
     if (operation === undefined) {
       throw new ProjectError(`"${named}" is not an operation in the API description.`, {
@@ -82,6 +87,14 @@ export async function connectSystem(root: string, opts: ConnectOptions): Promise
     }
   }
 
+  for (const named of reads) {
+    const operation = findNamed(operations, named)!;
+    if (operation.method !== "GET" && operation.method !== "POST") {
+      throw new ProjectError(`${operation.key} is a ${operation.method}, so it cannot be connected as a read.`, { hint: `Name it as a write instead, if it is needed.` });
+    }
+    if (writes.some((other) => matches(operation, other))) throw new ProjectError(`${operation.key} is named as both a read and a write.`, { hint: "Name it once." });
+  }
+
   const baseUrl = opts.baseUrl ?? firstAbsoluteServer(doc);
   const actions: Record<string, SystemAction> = {};
   const added: ConnectResult["added"] = [];
@@ -94,12 +107,13 @@ export async function connectSystem(root: string, opts: ConnectOptions): Promise
       skipped.push({ operation: operation.key, reason: `unsupported: ${operation.unsupported}` });
       continue;
     }
-    const isWrite = operation.method !== "GET";
+    const searches = operation.method === "POST" && reads.some((named) => matches(operation, named));
+    const isWrite = operation.method !== "GET" && !searches;
     if (isWrite && !writes.some((named) => matches(operation, named))) {
-      skipped.push({ operation: operation.key, reason: "write: name it explicitly to include it" });
+      skipped.push({ operation: operation.key, reason: "write: name it explicitly to include it, or as a read if it only searches" });
       continue;
     }
-    if (!isWrite && selected !== undefined && !selected.some((named) => matches(operation, named))) {
+    if (!isWrite && !searches && selected !== undefined && !selected.some((named) => matches(operation, named))) {
       skipped.push({ operation: operation.key, reason: "not in operations" });
       continue;
     }
@@ -107,7 +121,7 @@ export async function connectSystem(root: string, opts: ConnectOptions): Promise
     const id = uniqueId(snakeCase(operation.key), Object.keys(actions));
     const effect = isWrite ? "write" : "read";
     const built = buildAction(operation, effect, opts.scopeParam);
-    actions[id] = built.action;
+    actions[id] = searches ? { ...built.action, allowReadViaPost: true } : built.action;
     added.push({ action: id, effect });
     warnings.push(...operation.warnings.map((warning) => `${id}: ${warning}`));
     warnings.push(...replySettingWarnings(id, operation.responseSchema, effect, built.action.response?.items !== undefined));
@@ -128,6 +142,7 @@ export async function connectSystem(root: string, opts: ConnectOptions): Promise
     spec: specFileName(opts.id, opts.specText),
     baseUrl,
     auth: opts.auth,
+    ...(opts.person === undefined ? {} : { person: opts.person }),
     actions
   };
   const text = YAML.stringify(system);
