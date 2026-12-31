@@ -89,7 +89,7 @@ export async function buildPackage(root: string, outDir?: string): Promise<Built
   }
 
   const requiredEnv = [...new Set(composeServices.flatMap((service) => service.env.filter((binding) => binding.fallback === undefined).map((binding) => binding.from)))].sort();
-  await writeFileAtomic(join(dir, "compose.yaml"), composeText({ project: composeProject, services: composeServices }));
+  await writeFileAtomic(join(dir, "compose.yaml"), composeText({ project: composeProject, ...(project.nate.network === undefined ? {} : { network: project.nate.network }), services: composeServices }));
   await writeFileAtomic(join(dir, ".env.example"), envExampleText(requiredEnv));
   await writeFileAtomic(join(dir, "access", "people.yaml"), people);
   await writeFileAtomic(join(dir, "README.md"), readmeText({

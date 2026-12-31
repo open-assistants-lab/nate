@@ -276,6 +276,7 @@ function compileAction(
     path: operation.path,
     baseUrl: system.file.baseUrl,
     auth: system.file.auth,
+    ...(system.file.privateNetwork === true ? { privateNetwork: true } : {}),
     ...(system.file.person === undefined ? {} : { person: system.file.person }),
     params,
     ...(definition.scopeParam === undefined ? {} : { scopeParam: definition.scopeParam }),

@@ -122,6 +122,14 @@ function checkActions(project: Project, people: People | undefined, findings: Fi
     for (const grant of person.grants) granted.add(grant.action);
   }
   for (const [systemId, system] of Object.entries(project.systems)) {
+    if (system.file.privateNetwork === true) {
+      findings.push({
+        level: "warning",
+        where: `systems/${systemId}.yaml`,
+        message: `${systemId} is marked privateNetwork, so logins and data may travel without encryption.`,
+        hint: "Keep it only if both run on one server or a network nobody else can reach.",
+      });
+    }
     for (const [name, definition] of Object.entries(system.file.actions)) {
       const id = `${systemId}.${name}`;
       const where = `systems/${systemId}.yaml: actions.${name}`;

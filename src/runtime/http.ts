@@ -213,9 +213,9 @@ function baseUrlFor(
   } catch {
     return { reason: `The base URL for ${action.system} is not a valid URL. Check its system definition or NATE_${action.system.toUpperCase()}_BASE_URL. Nothing was sent.` };
   }
-  const local = url.protocol === "http:" && LOCAL_HOSTS.has(url.hostname);
+  const local = url.protocol === "http:" && (LOCAL_HOSTS.has(url.hostname) || action.privateNetwork === true);
   if (url.protocol !== "https:" && !local) {
-    return { reason: `The base URL for ${action.system} must use https. Plain http is allowed only for localhost, 127.0.0.1, [::1] and host.docker.internal. Nothing was sent.` };
+    return { reason: `The base URL for ${action.system} must use https. Plain http is allowed only for localhost, 127.0.0.1, [::1] and host.docker.internal, or for a system marked privateNetwork: true. Nothing was sent.` };
   }
   return { url };
 }

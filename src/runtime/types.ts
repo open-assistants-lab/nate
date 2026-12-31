@@ -28,6 +28,8 @@ export interface CompiledAction {
   path: string;
   baseUrl: string;
   auth: SystemAuth;
+  /** The engineer has confirmed that only a private network lies between here and the system, so http is allowed. */
+  privateNetwork?: boolean;
   /** For a system with its own access rules: the header that names who is asking, and which of their ids it takes. */
   person?: SystemPerson;
   params: ActionParam[];

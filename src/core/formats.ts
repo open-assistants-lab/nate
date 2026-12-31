@@ -69,7 +69,9 @@ export const NateFileSchema = z.strictObject({
   id: ProjectIdSchema.optional(),
   business: NonEmpty,
   timezone: TimezoneSchema,
-  model: ModelSchema
+  model: ModelSchema,
+  /** An existing Docker network on the server, when the business system runs in containers there. */
+  network: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]*$/, "use the name shown by docker network ls").optional()
 });
 
 const SystemAuthSchema = z.discriminatedUnion("type", [
@@ -106,6 +108,8 @@ export const SystemFileSchema = z.strictObject({
   spec: SpecPathSchema,
   baseUrl: HttpUrlSchema,
   auth: SystemAuthSchema,
+  /** Allows http. Only for a system reached over a private network, such as a Docker network on one server. */
+  privateNetwork: z.boolean().optional(),
   /** The system keeps its own access rules and must be told who is asking. */
   person: z.strictObject({ header: z.string().regex(/^[A-Za-z0-9-]+$/, "use a header name such as X-User-Id"), id: IdSchema }).optional(),
   actions: z.record(IdSchema, SystemActionSchema).default({})
