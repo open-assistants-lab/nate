@@ -4,6 +4,8 @@
 
 The [owner's direction](../decisions/2026-12-30-product-boundaries.md) is fast deployment by FDEs, with owners able to extend the result. The comparison below tests whether Nate helps with that; it is not the product's purpose. Record time from brief to working specialist for every approach, using the same coding agent. S6 tests building through agents.
 
+For the proposed first package, use the [private 0.1.0 acceptance cases](0.1.0-release-readiness.md). The controlled comparison below measures product value, not a mandatory benchmark on each release.
+
 ## First decision: is there value beyond a report or Eve alone?
 
 Compare the same stock reporting job with three approaches: a deterministic report, a minimal Eve project with a written operator checklist, and the proposed Nate experience on Eve. Also record how an operator currently handles a synthetic example manually. Do not count a rules-only success as evidence that a model was needed.

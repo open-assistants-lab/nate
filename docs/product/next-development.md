@@ -2,6 +2,8 @@
 
 **31 December 2026 UTC · Review and development handoff · Code baseline `fc7806c` on `feat/fde-first`.** The owner supports the priorities. The scope and acceptance examples below are proposals for review, not evidence of completed work. Review before implementation; this brief by itself does not authorise development or deployment.
 
+**2027-01-01 update:** The baseline above is historical. Start from the current checkout; `949b06f` includes later access and recovery work. See [private 0.1.0 readiness](0.1.0-release-readiness.md) for the proposed packaging scope. This report experiment still needs evidence; its full scope is not a prerequisite for starting version control of the toolkit.
+
 ## The decision for the reviewer
 
 Can an engineer give an operator one small, reusable reporting rule that produces correct, explainable facts from incomplete sources, without handing over more access or maintaining a second application? Identify the smallest change that would demonstrate it. Challenge the scope if a deterministic report alone is sufficient.

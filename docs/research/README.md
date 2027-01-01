@@ -6,6 +6,7 @@ Return to the [peer review brief](../../PEER_REVIEW.md) or [validation plan](../
 
 ## Latest comparisons
 
+- [GoRules v2 and Nate](2027-01-01-gorules-v2-and-nate.md) — readable rules, decision tests and the difference between personal reminders and shared business policy.
 - [Noodle and Nate](2027-01-01-noodle.md) — inspectable task briefs, skill-triggered proposals, supervision before effects and safe recovery.
 - [Pi Roam and Nate](2027-01-01-pi-roam-and-nate.md) — review of `1faab20`, partial writes, replay, tool discovery and approval handoffs.
 - [Parallel and Great Expectations](2026-12-31-evidence-and-validation.md) — which claims survive missing, stale or duplicated records?

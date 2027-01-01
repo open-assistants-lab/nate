@@ -8,6 +8,10 @@ Nate is Open Assistants Lab’s self-hosted toolkit for engineers to deploy AI a
 
 **Status: early build.** The engineer's path works on made-up data: connect a business system, set access, try questions, test, and package for a server. Nothing is published. It has answered questions through a real model on made-up data, and has not run against a real business system.
 
+**Changing Nate itself is a different job.** The [Nate skill](skills/nate/SKILL.md) helps an engineer build a business specialist today. A separate [portable `build-nate` skill and Build Mode handoff to Etti or another coding agent](docs/product/roadmap.md#customising-nate) are planned for modifying Nate, not required to use it.
+
+**Release planning:** [Private 0.1.0 readiness](docs/product/0.1.0-release-readiness.md) describes the proposed first developer package. It is not an available release. `nate release` versions a business project, not the Nate CLI.
+
 ## Try it
 
 You need Node 24 or later. Docker is needed only for `nate deploy --up`.

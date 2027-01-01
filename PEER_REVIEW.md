@@ -8,6 +8,8 @@ Nate is a proposed self-hosted platform that helps engineers deploy AI solutions
 
 **Central question:** Does Nate shorten the path from a business problem to a working specialist, for an engineer first and then an owner? Can a second operator change, check and restore a business rule without engineering help, while preserving the original system's permissions and producing a result the operator can independently verify? Would a small project using Eve directly, or a report without an agent, do this just as well?
 
+For a release review, start with [private 0.1.0 readiness](docs/product/0.1.0-release-readiness.md). Separate defects that block an internal developer package from open questions about public launch.
+
 ## Reading order
 
 1. [Context and decision history](docs/product/review-context.md) — why these constraints exist, alternatives and unresolved choices.
