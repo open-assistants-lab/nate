@@ -376,7 +376,7 @@ async function answer(approve) {
   setStatus("Sending your answer...");
   const result = await call("/answer", { approve });
   if (showProblem(result)) return;
-  setStatus(approve ? "Confirmed." : "Cancelled. Nothing was changed.");
+  setStatus(approve ? "Answer sent." : "Cancelled. Nothing was changed.");
   showTurn(result.data);
 }
 $("changes-button").onclick = loadChanges;

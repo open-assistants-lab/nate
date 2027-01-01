@@ -35,7 +35,7 @@ cd /tmp/harbour
 nate connect shop --spec "$SPEC" --auth bearer:SHOP_TOKEN --scope siteId --only listCounts --write setPrice
 nate add stock_checker --name "Stock checker" --purpose "Tell shop managers what was counted" --action shop.list_counts --action shop.set_price
 nate person maria --name Maria
-nate allow maria shop.list_counts --scope north
+nate allow maria shop.list_counts --scope north --field siteId --field item --field count   # never cost
 nate allow maria shop.set_price --scope north
 echo "SHOP_TOKEN=harbour-demo-token" > .env
 
