@@ -8,7 +8,7 @@ Nate is Open Assistants Lab’s self-hosted toolkit for engineers to deploy AI a
 
 **Status: early build.** The engineer's path works on made-up data: connect a business system, set access, try questions, test, and package for a server. Nothing is published. It has answered questions through a real model on made-up data, and has not run against a real business system.
 
-**Nate builds assistants; your coding agent does the building.** Nate has no chat or build mode of its own. Point your agent at the [Nate skill](skills/nate/SKILL.md).
+**Nate builds assistants; your coding agent does the building.** Nate has no coding agent or build mode of its own. Point your agent at the [Nate skill](skills/nate/SKILL.md).
 
 **Version:** `nate --version`. What changed: [changelog](CHANGELOG.md). `nate release` numbers a business project, not Nate.
 

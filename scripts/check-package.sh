@@ -16,7 +16,9 @@ if grep -E '(^|/)(\.env|\.nate|node_modules)|\.(db|sqlite|jsonl|pem|key)$' "$OUT
 for need in dist/cli/main.js dist/eve/app-lock.json dist/eve/app-support.js dist/runtime/index.js skills/nate/SKILL.md docs/guides/first-assistant.md docs/guides/website.md docs/guides/own-tools.md examples/harbour/server.mjs; do
   grep -qx "$need" "$OUT/contents.txt" || { echo "FAIL: $need is missing"; exit 1; }
 done
-if tar -xzOf "$OUT/$TGZ" | grep -aE "sk-ant-[A-Za-z0-9]|ghp_[A-Za-z0-9]{20}|BEGIN [A-Z ]*PRIVATE KEY|$HOME"; then echo "FAIL: a secret or a local path"; exit 1; fi
+# Everything compiled has a source file, so nothing was left behind in dist.
+grep '^dist/' "$OUT/contents.txt" | while read -r f; do s="src/${f#dist/}"; [ -f "$s" ] || [ -f "${s%.js}.ts" ] || { echo "FAIL: $f has no source"; exit 1; }; done
+if tar -xzOf "$OUT/$TGZ" | grep -aE "(^|[^a-z-])sk-[A-Za-z0-9_-]{16}|gh[pousr]_[A-Za-z0-9]{20}|xox[bp]-|AKIA[A-Z0-9]{16}|BEGIN [A-Z ]*PRIVATE KEY|/Users/|/home/[a-z]|$HOME"; then echo "FAIL: a secret or a local path"; exit 1; fi
 
 docker run --rm -i --user node -v "$OUT/$TGZ:/nate.tgz:ro" node:24-slim bash -s <<'IN'
 set -euo pipefail
@@ -30,13 +32,11 @@ nate --help | grep -q "nate <command>" || fail help
 for f in $(grep -oE 'docs/guides/[a-z-]+\.md' "$NATE_HOME/skills/nate/SKILL.md" | sort -u); do test -f "$NATE_HOME/$f" || fail "the skill names $f"; done
 node "$NATE_HOME/examples/harbour/server.mjs" 4010 > "$HOME/shop.log" & sleep 1
 cd "$HOME"
-nate new harbour --business "Harbour Bakery" --timezone Australia/Sydney --model mock:mock >/dev/null; cd harbour
-nate connect shop --spec "$NATE_HOME/examples/harbour/shop.openapi.json" --auth bearer:SHOP_TOKEN --scope siteId --only listCounts --write setPrice >/dev/null
-nate add stock_checker --name "Stock checker" --purpose "Tell shop managers what was counted" --action shop.list_counts --action shop.set_price >/dev/null
-nate person maria --name Maria >/dev/null
-nate allow maria shop.list_counts --scope north --field siteId --field item --field count >/dev/null
-nate allow maria shop.set_price --scope north >/dev/null
-printf 'SHOP_TOKEN=harbour-demo-token\nNATE_WEB_SECRET=%s\n' "$(node -e 'console.log(require("crypto").randomBytes(32).toString("hex"))')" > .env
+# The guide's own commands, as written: the block that follows "build the assistant". A wrong one fails here.
+awk '/^In another, build the assistant/{f=1} f&&/^```$/{exit} f&&p{print} f&&/^```bash$/{p=1}' "$NATE_HOME/docs/guides/first-assistant.md" > guide.sh
+[ "$(wc -l < guide.sh)" -ge 9 ] || fail "the guide's commands were not found"
+bash -eu guide.sh > guide.log || fail "a command in the guide"; cd harbour
+echo "NATE_WEB_SECRET=$(node -e 'console.log(require("crypto").randomBytes(32).toString("hex"))')" >> .env
 nate check >/dev/null || fail check
 ask() { nate ask stock_checker --as maria --json "$@"; }
 ask 'call:shop_list_counts {"siteId":"north"}' > a.json; grep -q sourdough a.json || fail "north is not shown"; if grep -qE 'cost|3\.1|"total' a.json; then fail "a hidden field is shown"; fi

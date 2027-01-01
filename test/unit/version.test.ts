@@ -57,6 +57,10 @@ test("a project made with format 1 loads and packages, and says what it was made
   const app = JSON.parse(await readFile(join(dir, "apps/stock_checker/package.json"), "utf8"));
   assert.equal(app.nate, VERSION);
   assert.match(await readFile(join(dir, "apps/stock_checker/Dockerfile"), "utf8"), /RUN npm ci\n/);
+  for (const damaged of ["", "{", "null", "[]", "7"]) {
+    await writeFile(join(dir, "build.json"), damaged);
+    assert.match((await buildPackage(root)).warnings[0]!, /before 0\.1\.0|unreadable/, damaged);
+  }
   await writeFile(join(dir, "build.json"), JSON.stringify({ nate: "0.0.9" }));
   assert.match((await buildPackage(root)).warnings[0]!, /0\.0\.9.*CHANGELOG/);
 });

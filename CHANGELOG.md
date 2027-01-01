@@ -17,7 +17,7 @@ The first numbered version, for private use by developers. Not published anywher
 
 ### Behaves differently from builds made before this version
 
-- **Only the button confirms a change.** Typing "approve" in the chat used to confirm it. It no longer does. Typing "deny" still cancels.
+- **Only the button confirms a change.** Typing "approve" in the chat used to confirm it. Now the person is told to press the button, and the change keeps waiting. Typing "deny" still cancels.
 - Every app is built from a list of dependencies fixed with this version. `nate deploy` no longer asks the npm registry which versions to use.
 - The package in `.nate/deploy` holds `build.json`: the Nate version, runtime, release and revisions it was made from. `nate deploy` warns when the last package was made with another version.
 - A project in an unknown format is refused with the version to use.

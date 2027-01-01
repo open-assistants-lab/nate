@@ -66,7 +66,7 @@ const ModelSchema = z.strictObject({
 const ProjectIdSchema = z.string().regex(/^[a-z0-9][a-z0-9-]{2,40}$/, "id must be 3 to 41 lower-case letters, digits or hyphens, such as harbour-bakery-a1b2c3");
 
 export const NateFileSchema = z.strictObject({
-  nate: z.literal(1, `this version of Nate (${VERSION}) reads project format 1. Use the version of Nate this project was made with, or a newer one`),
+  nate: z.literal(1, `this version of Nate (${VERSION}) reads project format 1`),
   id: ProjectIdSchema.optional(),
   business: NonEmpty,
   timezone: TimezoneSchema,
@@ -264,6 +264,7 @@ function describeIssue(issue: z.core.$ZodIssue): IssueDescription {
     return { key, problem: "is required", hint: "Add this key to the file." };
   }
   if (issue.code === "invalid_value") {
+    if (key === "nate") return { key, problem: issue.message, hint: "Do not change the number to make it load. Install the version of Nate this project was made with, or a newer one." };
     return { key, problem: issue.message, hint: `Use one of: ${issue.values.map(String).join(", ")}.` };
   }
   return { key, problem: issue.message };

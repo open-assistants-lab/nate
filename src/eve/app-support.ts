@@ -111,6 +111,10 @@ export function describeChange(action: CompiledAction, input: unknown): string {
 /** Marks a turn that came from words in the chat. A button press never passes through onMessage, so it has no mark. */
 const TYPED = "nateTyped";
 
+/** The word Eve would take as the button. On its own it says nothing else, so the person is told what to do instead. */
+const isTypedApproval = (text: string | undefined): boolean => text?.trim().toLowerCase() === "approve";
+const PRESS_THE_BUTTON = "To confirm a change, press its button. Typing \"approve\" does not count. If you meant something else, please use a few more words.";
+
 /**
  * Only the person who asked can answer, and only a button can say yes: Eve would otherwise take the typed word
  * "approve" as the button. Typing "deny" is allowed, because stopping is always safe.
@@ -209,7 +213,8 @@ export function nateWebChannel(config: CompiledAssistant) {
   return eveChannel({
     auth: [auth],
     uploadPolicy: "disabled",
-    async onMessage(ctx) {
+    async onMessage(ctx, message) {
+      if (typeof message === "string" && isTypedApproval(message)) throw new HttpError(422, { code: "press_the_button", message: PRESS_THE_BUTTON });
       const caller = defaultEveAuth(ctx);
       const person = personFor(await people(), String(caller?.attributes.natePerson));
       if (person === undefined) throw new HttpError(403, { code: "forbidden", message: ACCESS_CHANGED });
@@ -233,6 +238,10 @@ export function nateTelegramChannel(config: CompiledAssistant, botUsername: stri
         if (message.text?.startsWith("/start")) {
           await ctx.telegram.sendMessage(`You are not set up yet. Ask your administrator to add Telegram ID ${message.from?.id}.`);
         }
+        return null;
+      }
+      if (isTypedApproval(message.text)) {
+        await ctx.telegram.sendMessage(PRESS_THE_BUTTON);
         return null;
       }
       const auth = defaultTelegramAuth(message);

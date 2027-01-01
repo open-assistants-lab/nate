@@ -69,7 +69,7 @@ export async function buildPackage(root: string, outDir?: string): Promise<Built
   const warnings: string[] = [];
   const last = await readBuild(dir);
   if (last !== undefined && last.nate !== VERSION) {
-    warnings.push(`The last package here was made with Nate ${last.nate ?? "before 0.1.0"}, and this one with ${VERSION}. Read CHANGELOG.md for what behaves differently, and run nate test.`);
+    warnings.push(`The last package here was made with ${last.nate === undefined ? "a Nate version that is unreadable or before 0.1.0" : `Nate ${last.nate}`}, and this one with ${VERSION}. Read CHANGELOG.md for what behaves differently, and run nate test.`);
   }
   // A running container has access/ mounted. Replacing the folder would cut it off from every later change.
   await mkdir(join(dir, "access"), { recursive: true });
@@ -116,7 +116,15 @@ export interface BuildRecord {
 /** The record of the package in `dir`. A package from before records were kept has an empty version. */
 export async function readBuild(dir: string): Promise<Partial<BuildRecord> | undefined> {
   const text = await readFile(join(dir, "build.json"), "utf8").catch(() => undefined);
-  if (text !== undefined) return JSON.parse(text) as BuildRecord;
+  if (text !== undefined) {
+    try {
+      const record = JSON.parse(text) as unknown;
+      if (typeof record === "object" && record !== null && !Array.isArray(record)) return record as Partial<BuildRecord>;
+    } catch {
+      // A damaged record only costs the comparison. The next deploy writes a new one.
+    }
+    return {};
+  }
   return (await stat(join(dir, "compose.yaml")).catch(() => undefined)) === undefined ? undefined : {};
 }
 

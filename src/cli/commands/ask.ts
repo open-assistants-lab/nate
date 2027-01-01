@@ -38,7 +38,7 @@ export const askCommand: Command = {
     const confirmationLines = confirmations.flatMap((item) => [
       "Confirmation asked for this change:",
       item.prompt,
-      item.yes ? "Answered yes, so the change was sent." : "Answered no. Nothing was changed.",
+      item.yes ? (held.length > 0 ? "Answered yes, but the change was held and not sent." : "Answered yes, so Nate went on to send it.") : "Answered no. Nothing was changed.",
     ]);
     const failure = reply.status === "failed"
       ? {

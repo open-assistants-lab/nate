@@ -34,14 +34,15 @@ async function ask(person = "maria") {
 for (const words of ["approve", "Approve", " APPROVE ", "yes", "ok do it"]) {
   test(`typing ${JSON.stringify(words)} sends nothing`, async () => {
     const { session } = await ask();
-    await (await session.send(words)).result({ signal: AbortSignal.timeout(10_000) }).catch(() => undefined);
+    const reply = await session.send(words).then((d) => d.result({ signal: AbortSignal.timeout(10_000) }), (error: Error) => error.message);
     assert.equal(sent(), 0);
+    if (/approve/i.test(words)) assert.match(String(reply), /press its button/, "the person is told what to do");
   });
 }
 
 test("after typing, the button still works if the question is open, and works once", async () => {
   const { session, id } = await ask();
-  await (await session.send("approve")).result({ signal: AbortSignal.timeout(10_000) }).catch(() => undefined);
+  await assert.rejects(session.send("approve"), /press its button/);
   const press = async () => (await session.respond([{ interactionId: id, optionId: "approve" }])).result({ signal: AbortSignal.timeout(10_000) });
   await press();
   await press().catch(() => undefined);

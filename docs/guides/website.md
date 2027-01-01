@@ -99,7 +99,8 @@ conversation.state = session.state;
 
 ```js
 // Confirm: approve. Cancel: deny. Both come from the same person's conversation.
-const answers = result.interactions.map((i) => ({ interactionId: i.interactionId, optionId: approve ? "approve" : "deny" }));
+// `pending` is what you stored from result.interactions when the question was shown.
+const answers = conversation.pending.map((i) => ({ interactionId: i.interactionId, optionId: approve ? "approve" : "deny" }));
 const session = client(person).sessions.attach(conversation.state.sessionId, conversation.state);
 const answered = await (await session.respond(answers)).result();
 conversation.state = session.state;
@@ -113,7 +114,9 @@ The raw routes are `POST /eve/v1/session` (create, with `message`), `POST /eve/v
 
 Nate returns `{ status, ... }` from every action: `ok`, `denied`, `failed` or `unknown`. All four arrive as a *completed* call, so read `output.status` before showing a tick. Show `denied` and `failed` as not done, and `unknown` as "needs checking".
 
-Only the button confirms a change: send the answer with the interaction's id and `optionId`. The word "approve" typed in the chat does not count, and the question may stay open after it, so keep the button on the page.
+Only the button confirms a change: send the answer with the interaction's id and `optionId`. The word "approve" typed on its own gets `422` with code `press_the_button` and a sentence to show the person. The question stays open, so keep its button on the page.
+
+Any other message sent while a question is open withdraws that question, and its button then does nothing. Either refuse new messages until it is answered, as the example does, or remove the button when you send one.
 
 ## 5. When the assistant refuses: 401, 404, 409
 
@@ -132,7 +135,7 @@ The errors from `eve/client` carry the same statuses: `ClientError` has `status`
 
 ## 6. The example
 
-`examples/website/server.ts` is one file with no framework and no new dependency. From an installed package, copy it out first: Node does not run TypeScript inside `node_modules`. It serves a plain page with a chat box and Confirm / Cancel buttons. It mints and keeps the token on the server, and shows only the assistant's text.
+`examples/website/server.ts` is one file with no framework and no new dependency. From an installed package, copy it to a folder of its own and run `npm install eve@1.29.0 yaml` there: Node does not run TypeScript inside `node_modules`. It serves a plain page with a chat box and Confirm / Cancel buttons. It mints and keeps the token on the server, and shows only the assistant's text.
 
 ```sh
 ASSISTANT_URL=http://127.0.0.1:4100 ASSISTANT=stock_checker NATE_WEB_SECRET=... PEOPLE_FILE=../../people.yaml PORT=8080 node examples/website/server.ts
