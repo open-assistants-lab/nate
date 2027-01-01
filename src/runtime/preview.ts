@@ -35,11 +35,13 @@ export async function buildPreview(action: CompiledAction, preview: CompiledPrev
   const record = oneRecord(found.data, preview.find, input);
   if (typeof record === "string") return { ok: false, reason: record };
 
+  const unseen = [...preview.title, ...preview.changes.map((change) => change.now)].find((field) => !Object.hasOwn(record, field));
+  if (unseen !== undefined) return { ok: false, reason: `The record has no ${unseen} that this person may see.` };
+
   const title = preview.title.map((field) => record[field]);
   const lines: string[] = [];
   const now: unknown[] = [];
   for (const change of preview.changes) {
-    if (!Object.hasOwn(record, change.now)) return { ok: false, reason: `The record has no ${change.now} that this person may see.` };
     now.push(record[change.now]);
     let names: Names | undefined;
     if (change.names !== undefined) {
@@ -48,12 +50,12 @@ export async function buildPreview(action: CompiledAction, preview: CompiledPrev
       names = loaded.names;
     }
     const before = list(record[change.now], names);
-    const changes = change.becomes !== undefined || (change.after !== undefined && input[change.after] !== undefined);
+    const changes = change.becomes !== undefined || (change.after !== undefined && given(input, change.after) !== undefined);
     if (!changes) {
       lines.push(`${change.label}: ${before.text}`);
       continue;
     }
-    const next = list(change.becomes ?? input[change.after!], names);
+    const next = list(change.becomes ?? given(input, change.after!), names);
     if (next.unnamed) return { ok: false, reason: `${change.label} names something ${action.system} does not list.` };
     lines.push(before.text === next.text ? `${change.label}: ${before.text} ${SAME}` : `${change.label}: ${before.text} → ${next.text}`);
   }
@@ -61,7 +63,7 @@ export async function buildPreview(action: CompiledAction, preview: CompiledPrev
   const covered = new Set(preview.changes.flatMap((change) => change.after ?? []));
   const text = [
     headline(action),
-    ...(title.length === 0 ? [] : [title.map((value) => (typeof value === "string" && value.includes(": ") ? JSON.stringify(visible(value)) : list(value).text)).join(", ")]),
+    ...(title.length === 0 ? [] : [title.map((value) => (typeof value === "string" && value.includes(": ") ? JSON.stringify(visible(value)) : list([value].filter((item) => item !== null && item !== "")).text)).join(", ")]),
     ...lines,
     ...describeChange(action, input, covered),
   ].join("\n");
@@ -69,13 +71,16 @@ export async function buildPreview(action: CompiledAction, preview: CompiledPrev
   return { ok: true, text, shown: createHash("sha256").update(canonicalJson({ text, title, now })).digest("hex") };
 }
 
+/** Only what was sent: an input called `constructor` must not find the one every object has. */
+const given = (values: Row, name: string): unknown => (Object.hasOwn(values, name) ? values[name] : undefined);
+
 function inputsFor(mapping: Record<string, string>, input: Row): Row {
-  return Object.fromEntries(Object.entries(mapping).filter(([, from]) => input[from] !== undefined).map(([to, from]) => [to, input[from]]));
+  return Object.fromEntries(Object.entries(mapping).map(([to, from]) => [to, given(input, from)]).filter(([, value]) => value !== undefined));
 }
 
 function oneRecord(data: unknown, find: Record<string, string> | undefined, input: Row): Row | string {
   if (find === undefined) return isRow(data) ? data : "The lookup did not return one record.";
-  const matches = rowsOf(data).filter((row) => Object.entries(find).every(([field, from]) => sameId(row[field], input[from])));
+  const matches = rowsOf(data).filter((row) => Object.entries(find).every(([field, from]) => sameId(given(row, field), given(input, from))));
   if (matches.length > 1) return "More than one record matches, so it is not clear which one would change.";
   return matches[0] ?? "No record matches, or this person may not see it.";
 }

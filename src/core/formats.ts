@@ -117,7 +117,7 @@ const PreviewSchema = z.strictObject({
     names: z.strictObject({ lookup: IdSchema, with: InputMapSchema.optional(), id: NonEmpty, name: NonEmpty }).optional()
   }).refine((change) => change.after === undefined || change.becomes === undefined, "use after for an input, or becomes for a fixed result, not both"))
     .refine((changes) => Object.keys(changes).length > 0, "must name at least one value")
-    .refine((changes) => Object.keys(changes).every((label) => LABEL.test(label)), "each needs a short label without a colon or an arrow")
+    .refine((changes) => Object.keys(changes).every((label) => LABEL.test(label)), "each needs a short label of up to 60 characters, without a colon or an arrow")
 });
 
 export const SystemActionSchema = z.strictObject({

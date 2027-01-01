@@ -98,6 +98,14 @@ function parseLine(line: string): Receipt | undefined {
   }
 }
 
+/** Marks a read Nate made to show or check a change, which the assistant did not ask for. */
+export const PREVIEW_CALL = /\/(preview|check)-\d+$/;
+
+/** The actions the assistant used: neither refused, nor only asked about. */
+export function usedActions(receipts: Receipt[]): string[] {
+  return [...new Set(receipts.filter((receipt) => receipt.phase !== "denied" && receipt.phase !== "asked" && !PREVIEW_CALL.test(receipt.call)).map((receipt) => receipt.action))];
+}
+
 /** Hash of the action and input only, so the same change is recognised whoever asks. */
 export function inputHash(actionId: string, input: unknown): string {
   return createHash("sha256").update(canonicalJson({ action: actionId, input })).digest("hex");

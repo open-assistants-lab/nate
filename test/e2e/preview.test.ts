@@ -55,6 +55,9 @@ test("nate check says who could never confirm, and then is satisfied", async () 
   assert.match(JSON.stringify(before.findings), /maria may change shop\.set_price, but not read shop\.get_price/);
   await edit("people.yaml", "      - { action: shop.set_price, scopes: [north] }\n", "      - { action: shop.set_price, scopes: [north] }\n      - { action: shop.get_price, scopes: [north] }\n");
   assert.equal((await checkProject(root, {})).ok, true);
+  await edit("people.yaml", "action: shop.get_price, scopes: [north]", "action: shop.get_price, scopes: [harbour]");
+  assert.match(JSON.stringify((await checkProject(root, {})).findings), /maria may change shop\.set_price for north, but not read shop\.get_price there/);
+  await edit("people.yaml", "action: shop.get_price, scopes: [harbour]", "action: shop.get_price, scopes: [north]");
   await start();
 });
 
@@ -95,4 +98,10 @@ test("a restart while the question waits keeps what was shown", async () => {
   assert.equal(sent(), 1);
   await second.press();
   assert.equal(sent(), 1, "the first change made the second out of date");
+});
+
+test("someone trusted to change it directly is not asked, and it goes through", async () => {
+  const { delivery } = await client("olive").sessions.create({ message: CHANGE });
+  assert.equal((await delivery.result()).status, "completed");
+  assert.equal(sent(), 1);
 });

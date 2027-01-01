@@ -137,6 +137,8 @@ export function createGuard(opts: GuardOptions): Guard {
       const request = { ...asked, confirmed: false };
       const action = actionNamed(request.actionId);
       if (action?.preview === undefined) return { status: "refused", reason: "This action has no preview." };
+      const decision = await guard.decide(request.personId, request.actionId, request.input);
+      if (decision.decision === "deny") return { status: "refused", reason: decision.reason };
       const preview = await look(request, action, "preview");
       if (!preview.ok) return { status: "refused", reason: `What this would change could not be shown, so nobody was asked and nothing was sent. ${preview.reason}` };
       try {
@@ -182,7 +184,7 @@ export function createGuard(opts: GuardOptions): Guard {
 
   function shownFor(all: Receipt[], request: RunRequest): string | undefined {
     const id = receiptId(request.session, request.call, request.actionId);
-    return all.find((receipt) => receipt.id === id && receipt.phase === "asked")?.shown;
+    return all.find((receipt) => receipt.id === id && receipt.phase === "asked" && receipt.person === request.personId)?.shown;
   }
 
   async function runRead(request: RunRequest, action: CompiledAction | undefined): Promise<ActionResult> {
@@ -278,7 +280,7 @@ export function createGuard(opts: GuardOptions): Guard {
     }
 
     // The person agreed to what they saw, so look again: it must still be true just before sending.
-    if (action.preview !== undefined && decision.decision === "confirm") {
+    if (action.preview !== undefined && request.confirmed) {
       const shown = shownFor(all, request);
       const again = shown === undefined ? undefined : await look(request, action, "check");
       const stop = again === undefined ? NOT_SHOWN

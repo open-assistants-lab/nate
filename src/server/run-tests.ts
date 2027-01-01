@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { loadPeopleFile, loadProject, ProjectError, type TestCase } from "../core/index.ts";
-import { ReceiptLog, personFor, type Receipt } from "../runtime/index.ts";
+import { ReceiptLog, personFor, usedActions, type Receipt } from "../runtime/index.ts";
 import { Conversation, type RunningApp } from "./local.ts";
 
 export interface CaseResult {
@@ -98,7 +98,7 @@ export interface Observed {
 /** Compares what happened with what the test expects. Returns one problem per unmet expectation. */
 export function judgeCase(expect: TestCase["expect"], observed: Observed): string[] {
   const problems: string[] = [];
-  const used = new Set(observed.receipts.filter((receipt) => receipt.phase !== "denied" && receipt.phase !== "asked").map((receipt) => receipt.action));
+  const used = new Set(usedActions(observed.receipts));
   const denied = observed.receipts.filter((receipt) => receipt.phase === "denied");
   const combined = observed.texts.join("\n").toLowerCase();
 

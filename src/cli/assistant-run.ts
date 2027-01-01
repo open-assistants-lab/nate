@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { ProjectError, loadProject } from "../core/index.ts";
 import { isAlive } from "../core/lock.ts";
 import { generateEveApp } from "../eve/generate.ts";
-import { ReceiptLog, type Receipt } from "../runtime/index.ts";
+import { ReceiptLog, usedActions, type Receipt } from "../runtime/index.ts";
 import { Conversation, startApp, type Reply, type RunningApp } from "../server/local.ts";
 import type { Context } from "./command.ts";
 import { isDeployed } from "./project.ts";
@@ -117,7 +117,7 @@ export async function sessionReceipts(app: RunningApp, session: string | undefin
 }
 
 export function summarize(receipts: Receipt[]): Activity {
-  const used = [...new Set(receipts.filter((receipt) => receipt.phase !== "denied" && receipt.phase !== "asked").map((receipt) => receipt.action))];
+  const used = usedActions(receipts);
   const denied = receipts
     .filter((receipt) => receipt.phase === "denied")
     .map((receipt) => ({ action: receipt.action, reason: receipt.reason ?? "no reason was recorded" }));

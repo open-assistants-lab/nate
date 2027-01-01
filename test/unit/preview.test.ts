@@ -5,7 +5,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, beforeEach, test } from "node:test";
-import { ReceiptLog, createGuard, type CompiledAction, type Guard, type Person } from "../../src/runtime/index.ts";
+import { ReceiptLog, createGuard, usedActions, type CompiledAction, type Guard, type Person } from "../../src/runtime/index.ts";
 
 const records: Record<string, unknown> = {};
 const writes: { path: string; body: unknown }[] = [];
@@ -214,4 +214,45 @@ test("receipts keep a fingerprint of what was shown, never the values", async ()
 test("someone trusted to change it directly is not slowed by a lookup", async () => {
   person.grants = [{ action: "shop.set_price", scopes: "*", mode: "direct" }];
   assert.equal((await guard.run({ personId: "ana", actionId: "shop.set_price", input: { itemId: "sour", price: 9 }, session: "s", call: "c1", confirmed: false })).status, "ok");
+});
+
+test("a name the person may not see stops the question, instead of showing nothing", async () => {
+  person.grants = person.grants.map((grant) => (grant.action === "shop.get_price" ? { ...grant, fields: ["price"] } : grant));
+  assert.match(await refused("shop.set_price", { itemId: "sour", price: 9 }), /no itemName that this person may see/);
+});
+
+test("a question that was asked is checked again even if access became direct meanwhile", async () => {
+  await shown("shop.set_price", { itemId: "sour", price: 9 });
+  records["/prices/sour"] = { itemName: "Sourdough", price: 12 };
+  person.grants = person.grants.map((grant) => (grant.action === "shop.set_price" ? { ...grant, mode: "direct" as const } : grant));
+  assert.equal((await confirm("shop.set_price", { itemId: "sour", price: 9 })).status, "failed");
+  assert.deepEqual(writes, []);
+});
+
+test("nobody sees a preview of a change they may not make", async () => {
+  person.grants = person.grants.filter((grant) => grant.action !== "shop.set_price");
+  assert.match(await refused("shop.set_price", { itemId: "sour", price: 9 }), /no grant for shop\.set_price/);
+});
+
+test("what one person was shown is not a yes from another", async () => {
+  await shown("shop.set_price", { itemId: "sour", price: 9 });
+  const both = createGuard({ config: { business: "b", timezone: "UTC", assistant: "a", name: "A", revision: "r", actions }, loadPeople: async () => ({ ana: person, bo: { ...everything(), id: "bo" } }), receipts: new ReceiptLog(file), env: {} });
+  const result = await both.run({ personId: "bo", actionId: "shop.set_price", input: { itemId: "sour", price: 9 }, session: "s", call: "c1", confirmed: true });
+  assert.equal(result.status, "failed");
+  assert.deepEqual(writes, []);
+});
+
+test("names every object has are not mistaken for values", async () => {
+  const odd = action("shop.odd", { effect: "write", method: "PUT", path: "/prices/{itemId}", params: [param("itemId", "path"), param("constructor", "body", text, false)],
+    preview: { lookup: "shop.get_price", with: { itemId: "itemId" }, title: [], changes: [{ label: "Price", now: "price", after: "constructor" }] } });
+  const own = createGuard({ config: { business: "b", timezone: "UTC", assistant: "a", name: "A", revision: "r", actions: [...actions, odd] }, loadPeople: async () => ({ ana: { ...person, grants: [...person.grants, { action: "shop.odd", scopes: "*" as const }] } }), receipts: new ReceiptLog(file), env: {} });
+  const preview = await own.preview({ personId: "ana", actionId: "shop.odd", input: { itemId: "sour" }, session: "s", call: "c9" });
+  assert.match((preview as { text: string }).text, /^Price: 8$/m);
+});
+
+test("looking at the record does not count as the assistant using an action", async () => {
+  await shown("shop.set_price", { itemId: "sour", price: 9 });
+  assert.deepEqual(usedActions(await new ReceiptLog(file).all()), []);
+  await confirm("shop.set_price", { itemId: "sour", price: 9 });
+  assert.deepEqual(usedActions(await new ReceiptLog(file).all()), ["shop.set_price"]);
 });

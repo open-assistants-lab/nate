@@ -8,7 +8,12 @@ Versions of the Nate toolkit. `nate release` numbers a business project, which i
 - **Nate looks again just before sending.** If the record changed after it was shown, nothing is sent. A small gap remains that only the business system can close.
 - The model does not receive what the person was shown. Receipts have a new phase, `asked`, with a fingerprint and no values.
 - `nate check` finds people who may make a change but not see what it changes.
-- A change without a `preview` works as before. Projects made with 0.1.0 need no edits.
+
+**Behaves differently:**
+
+- A confirmation now also quotes a value that contains a quote mark or an arrow.
+- The assistant gives the reason when Nate refuses to ask, instead of saying the person chose not to.
+- Otherwise a change without a `preview` works as before, and projects made with 0.1.0 need no edits.
 
 ## 0.1.0 — 1 January 2027
 

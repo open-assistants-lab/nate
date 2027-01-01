@@ -259,7 +259,19 @@ function checkGrant(
 
   // Whoever confirms a change must be able to see what it changes, or they can never be asked.
   for (const lookup of grant.mode === "direct" ? [] : previewLookups(action)) {
-    if (person.grants.some((other) => other.action === lookup)) continue;
+    const reads = person.grants.filter((other) => other.action === lookup);
+    if (reads.length > 0) {
+      const missing = missingScopes(action, compiled.get(lookup), grant, reads);
+      if (missing.length > 0) {
+        findings.push({
+          level: "error",
+          where,
+          message: `${person.id} may change ${grant.action} for ${missing.join(", ")}, but not read ${lookup} there, which shows what would change. So they can never confirm it there.`,
+          hint: `Grant ${lookup} for the same scopes.`,
+        });
+      }
+      continue;
+    }
     findings.push({
       level: "error",
       where,
@@ -287,6 +299,16 @@ function checkGrant(
     message: decision.reason,
     hint: "Fix the grant in people.yaml, or the action's scopeParam or response.scopeField in its system file.",
   });
+}
+
+/** Scopes a person may change but not look at, when both are limited by the same input. */
+function missingScopes(action: CompiledAction, lookup: CompiledAction | undefined, grant: Grant, reads: Grant[]): string[] {
+  const { preview, scopeParam } = action;
+  if (preview === undefined || scopeParam === undefined || lookup?.scopeParam === undefined) return [];
+  const mappings = [...(preview.lookup === lookup.id ? [preview.with] : []), ...preview.changes.flatMap((change) => (change.names?.lookup === lookup.id ? [change.names.with] : []))];
+  if (!mappings.some((mapping) => mapping[lookup.scopeParam!] === scopeParam) || reads.some((read) => read.scopes === "*")) return [];
+  const readable = new Set(reads.flatMap((read) => read.scopes));
+  return grant.scopes === "*" ? ["every scope"] : grant.scopes.filter((scope) => !readable.has(scope));
 }
 
 /** Required inputs filled with plausible values, and the scope input set to `scope` when given. */
