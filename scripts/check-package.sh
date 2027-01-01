@@ -17,8 +17,12 @@ for need in dist/cli/main.js dist/eve/app-lock.json dist/eve/app-support.js dist
   grep -qx "$need" "$OUT/contents.txt" || { echo "FAIL: $need is missing"; exit 1; }
 done
 # Everything compiled has a source file, so nothing was left behind in dist.
-grep '^dist/' "$OUT/contents.txt" | while read -r f; do s="src/${f#dist/}"; [ -f "$s" ] || [ -f "${s%.js}.ts" ] || { echo "FAIL: $f has no source"; exit 1; }; done
-if tar -xzOf "$OUT/$TGZ" | grep -aE "(^|[^a-z-])sk-[A-Za-z0-9_-]{16}|gh[pousr]_[A-Za-z0-9]{20}|xox[bp]-|AKIA[A-Z0-9]{16}|BEGIN [A-Z ]*PRIVATE KEY|/Users/|/home/[a-z]|$HOME"; then echo "FAIL: a secret or a local path"; exit 1; fi
+grep '^dist/' "$OUT/contents.txt" > "$OUT/dist.txt"; while read -r f; do s="src/${f#dist/}"; [ -f "$s" ] || [ -f "${s%.js}.ts" ] || { echo "FAIL: $f has no source"; exit 1; }; done < "$OUT/dist.txt"
+# Unpacked first, and grep told apart from an error: a failing pipe must not read as "nothing found".
+rm -rf "$OUT/unpacked"; mkdir "$OUT/unpacked"; tar -xzf "$OUT/$TGZ" -C "$OUT/unpacked"
+found=0; grep -raE "(^|[^a-z-])sk-[A-Za-z0-9_-]{16}|gh[pousr]_[A-Za-z0-9]{20}|xox[bp]-|AKIA[A-Z0-9]{16}|BEGIN [A-Z ]*PRIVATE KEY|/Users/|/home/[a-z]|$HOME" "$OUT/unpacked" || found=$?
+[ "$found" = 1 ] || { echo "FAIL: a secret or a local path"; exit 1; }
+rm -rf "$OUT/unpacked"
 
 docker run --rm -i --user node -v "$OUT/$TGZ:/nate.tgz:ro" node:24-slim bash -s <<'IN'
 set -euo pipefail
