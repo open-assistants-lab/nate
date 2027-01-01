@@ -197,8 +197,8 @@ export function createGuard(opts: GuardOptions): Guard {
   /** They said yes to this same change a moment ago, and it was stopped. A second question that looks alike must say so. */
   function changedSinceAsked(all: Receipt[], request: RunRequest, action: CompiledAction): boolean {
     const hash = changeHash(action, request.actionId, request.input);
-    const last = all.findLast((receipt) => receipt.inputHash === hash && receipt.session === request.session && receipt.person === request.personId && receipt.phase === "settled");
-    return last?.reason === RECORD_CHANGED;
+    const last = all.findLast((receipt) => receipt.inputHash === hash && receipt.session === request.session && receipt.person === request.personId && (receipt.phase === "settled" || receipt.phase === "asked"));
+    return last?.phase === "settled" && last.reason === RECORD_CHANGED;
   }
 
   async function runRead(request: RunRequest, action: CompiledAction | undefined): Promise<ActionResult> {

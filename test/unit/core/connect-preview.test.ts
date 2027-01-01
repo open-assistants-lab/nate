@@ -52,15 +52,31 @@ test("a lookup that was left out is offered with it, and the suggestion works as
   roots.push(root);
   const specText = await readFile(join(root, "systems/shop.openapi.json"), "utf8");
   await rm(join(root, "systems"), { recursive: true });
-  const { suggestions: [only] } = await connectSystem(root, { id: "shop", specText, auth: { type: "none" }, scopeParam: "siteId", writes: ["setPrice"], operations: ["listCounts"] });
-  const text = YAML.parse(await readFile(join(root, "systems/shop.yaml"), "utf8"));
-  assert.equal(text.actions.set_price.preview, undefined, "the engineer decides");
-  const offered = YAML.parse(only!.yaml);
-  assert.deepEqual(Object.keys(offered), ["get_price", "set_price"]);
-  text.actions.get_price = offered.get_price;
-  text.actions.set_price.preview = offered.set_price.preview;
-  await writeFile(join(root, "systems/shop.yaml"), YAML.stringify(text));
+  const { suggestions: [only], lookups } = await connectSystem(root, { id: "shop", specText, auth: { type: "none" }, scopeParam: "siteId", writes: ["setPrice"], operations: ["listCounts"] });
+  const before = await readFile(join(root, "systems/shop.yaml"), "utf8");
+  assert.doesNotMatch(before, /preview/, "the engineer decides");
+  // Copied as text, the way the command says, so a repeated key would show.
+  const indent = (text: string, by: string) => text.split("\n").map((line) => `${by}${line}`).join("\n");
+  await writeFile(join(root, "systems/shop.yaml"), `${before.trimEnd().replace("  set_price:\n", `  set_price:\n${indent(only!.yaml, "    ")}\n`)}\n${indent(lookups!, "  ")}\n`);
   const { actions } = compileAssistant(await loadProject(root), "stock_checker");
-  assert.equal(actions.find((a) => a.id === "shop.get_price")?.hidden, true);
-  assert.equal(offered.get_price.scopeParam, "siteId");
+  const lookup = actions.find((a) => a.id === "shop.get_price");
+  assert.equal(lookup?.hidden, true);
+  assert.equal(lookup?.scopeParam, "siteId");
+});
+
+test("two changes to one record share one lookup with the fields of both", async () => {
+  const both = JSON.parse(spec);
+  both.paths["/counts/{countId}"].patch = { operationId: "renameCount", parameters: [path("countId")], requestBody: body({ shopName: str, status: str }), responses: reply({ type: "object" }) };
+  const { suggestions, lookups } = await connect(["approveCount", "renameCount"], ["listBookings"], JSON.stringify(both));
+  assert.equal(suggestions.length, 2);
+  assert.deepEqual(Object.keys(YAML.parse(lookups!)), ["get_count"]);
+  assert.deepEqual(YAML.parse(lookups!).get_count.response.fields, ["shopName", "status"]);
+});
+
+test("secrets are never offered, and two names that read alike both stay", async () => {
+  const odd = JSON.parse(spec);
+  const fields = { password: str, pinCode: str, shipping: str, startsAt: str, starts_at: str };
+  odd.paths["/logins/{id}"] = { get: { operationId: "getLogin", parameters: [path("id")], responses: reply({ type: "object", properties: fields }) }, put: { operationId: "setLogin", parameters: [path("id")], requestBody: body(fields), responses: reply({ type: "object" }) } };
+  const [only] = (await connect(["setLogin"], undefined, JSON.stringify(odd))).suggestions;
+  assert.deepEqual(Object.keys(YAML.parse(only!.yaml).preview.changes), ["Shipping", "startsAt", "starts_at"]);
 });

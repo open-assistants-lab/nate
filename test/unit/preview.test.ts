@@ -149,8 +149,8 @@ test("if the record changed after it was shown, nothing is sent, and asking agai
   const again = (await ask("shop.set_price", { itemId: "sour", price: 9 }, "c2") as { text: string }).text.split("\n");
   assert.match(again[1]!, /^Note: this changed after you were last asked/);
   assert.equal(again[3], "Price: 12 → 9");
+  assert.doesNotMatch((await ask("shop.set_price", { itemId: "sour", price: 9 }, "c3") as { text: string }).text, /Note:/, "they have read it since");
   assert.equal((await confirm("shop.set_price", { itemId: "sour", price: 9 }, "c2")).status, "ok");
-  assert.doesNotMatch((await ask("shop.set_price", { itemId: "sour", price: 9 }, "c3") as { text: string }).text, /Note:/);
 });
 
 test("a change to something that was not shown does not get in the way", async () => {

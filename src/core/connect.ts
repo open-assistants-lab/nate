@@ -35,11 +35,13 @@ export interface ConnectResult {
   warnings: string[];
   /** Previews the API could support. Never written for the engineer: they decide what staff should see. */
   suggestions: PreviewSuggestion[];
+  /** Reads those previews need and the system file does not have, to add once under `actions`. */
+  lookups: string | undefined;
 }
 
 export interface PreviewSuggestion {
   action: string;
-  /** Settings to copy into the system file. */
+  /** The `preview` setting to add to that action. */
   yaml: string;
   note: string;
 }
@@ -150,9 +152,10 @@ export async function connectSystem(root: string, opts: ConnectOptions): Promise
     warnings.push(`scopeParam "${opts.scopeParam}" is not an input of any connected action, so no action is scoped by it.`);
   }
 
+  const missing: Record<string, SystemAction> = {};
   const suggestions = operations.flatMap((operation) => {
     const id = Object.keys(actions).find((name) => actions[name]!.operation === operation.key && actions[name]!.effect === "write");
-    return id === undefined ? [] : suggestPreview(id, operation, operations, actions, opts.scopeParam) ?? [];
+    return id === undefined ? [] : suggestPreview(id, operation, operations, actions, missing, opts.scopeParam) ?? [];
   });
 
   const system: SystemFile = {
@@ -168,7 +171,7 @@ export async function connectSystem(root: string, opts: ConnectOptions): Promise
 
   await writeFileAtomic(specFile, opts.specText);
   await writeFileAtomic(systemFile, text);
-  return { file: `systems/${opts.id}.yaml`, added, skipped, warnings, suggestions };
+  return { file: `systems/${opts.id}.yaml`, added, skipped, warnings, suggestions, lookups: Object.keys(missing).length === 0 ? undefined : YAML.stringify(missing).trimEnd() };
 }
 
 function specFileName(id: string, specText: string): string {
@@ -223,7 +226,7 @@ function buildAction(
 }
 
 /** Finds the read that returns the record a change is about: the same address, the one above it, or its list. */
-function suggestPreview(id: string, write: Operation, operations: Operation[], actions: Record<string, SystemAction>, scopeParam: string | undefined): PreviewSuggestion | undefined {
+function suggestPreview(id: string, write: Operation, operations: Operation[], actions: Record<string, SystemAction>, missing: Record<string, SystemAction>, scopeParam: string | undefined): PreviewSuggestion | undefined {
   const inputs = write.params.map((param) => param.name);
   const reads = operations.filter((read) => read.method === "GET" && read.unsupported === undefined && read.params.every((param) => !param.required || inputs.includes(param.name)));
   const closest = (candidates: Operation[]) => candidates.sort((a, b) => b.path.length - a.path.length)[0];
@@ -239,29 +242,34 @@ function suggestPreview(id: string, write: Operation, operations: Operation[], a
   if (read === undefined || fields.length === 0) return undefined;
 
   const find = rows === undefined ? undefined : { [fields.includes(last!) ? last! : "id"]: last! };
-  const values = write.params.filter((param) => param.in === "body" && fields.includes(param.name)).map((param) => param.name);
+  const values = write.params.filter((param) => param.in === "body" && fields.includes(param.name) && !isSecret(param.name)).map((param) => param.name);
   const state = fields.find((field) => /^(status|state)$/i.test(field));
   const fixed = values.length === 0 && !write.params.some((param) => param.in === "body") ? state : undefined;
   if (values.length === 0 && fixed === undefined) return undefined;
 
-  const taken = Object.keys(actions).find((name) => actions[name]!.operation === read.key);
-  const lookup = taken ?? uniqueId(snakeCase(read.key), Object.keys(actions));
+  const taken = [actions, missing].flatMap((known) => Object.keys(known).filter((name) => known[name]!.operation === read.key && known[name]!.effect === "read"))[0];
+  const lookup = taken ?? uniqueId(snakeCase(read.key), [...Object.keys(actions), ...Object.keys(missing)]);
   const given = read.params.map((param) => param.name).filter((name) => inputs.includes(name));
   const title = fields.filter((field) => /(name|title|email)$/i.test(field)).slice(0, 2);
-  const changes = Object.fromEntries((fixed === undefined ? values : [fixed]).map((name) => [inWords(name), fixed === undefined ? { now: name, after: name } : { now: name }]));
+  const shown = fixed === undefined ? values : [fixed];
+  const label = (name: string) => (shown.filter((other) => inWords(other) === inWords(name)).length > 1 ? name : inWords(name));
+  const changes = Object.fromEntries(shown.map((name) => [label(name), fixed === undefined ? { now: name, after: name } : { now: name }]));
   const preview = { lookup, ...(given.length === 0 ? {} : { with: Object.fromEntries(given.map((name) => [name, name])) }), ...(find === undefined ? {} : { find }), ...(title.length === 0 ? {} : { title }), changes };
-  let settings: unknown = { preview };
-  if (taken === undefined) {
+  if (!Object.hasOwn(actions, lookup)) {
+    // Two changes to one record share a lookup, so it needs the fields of both.
     const { action } = buildAction(read, "read", scopeParam);
-    const needed = [...title, ...values, ...Object.keys(find ?? {})];
-    settings = { [lookup]: { ...action, response: { ...action.response, fields: fields.filter((field) => needed.includes(field) || field === fixed) } }, [id]: { preview } };
+    const needed = [...title, ...shown, ...Object.keys(find ?? {}), ...(missing[lookup]?.response?.fields ?? [])];
+    missing[lookup] = { ...action, response: { ...action.response, fields: fields.filter((field) => needed.includes(field)) } };
   }
   return {
     action: id,
-    yaml: YAML.stringify(settings).trimEnd(),
+    yaml: YAML.stringify({ preview }).trimEnd(),
     note: fixed === undefined ? "Keep only what staff should see." : `Add becomes: <what ${fixed} will be> if this change always gives the same result.`,
   };
 }
+
+/** A value nobody should see on a screen. Goes by the words in its name, so `shipping` is not a `pin`. */
+const isSecret = (name: string): boolean => /\b(pass|password|passcode|passphrase|secret|token|pin|key|cvv|cvc|ssn)\b/i.test(inWords(name));
 
 /** `startsAt` or `starts_at` as `Starts at`. */
 function inWords(name: string): string {

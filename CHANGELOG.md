@@ -7,7 +7,7 @@ Versions of the Nate toolkit. `nate release` numbers a business project, which i
 From trying a real model on a made-up stocktake approval, set up from `nate connect`'s own suggestion.
 
 - **One yes, not two.** The assistant no longer asks "shall I go ahead?" before the confirmation that Nate shows.
-- **A plain "yes" confirms,** when one change is waiting. With several, the person is asked which.
+- **A plain "yes" confirms,** when one change is waiting. With several, the person is asked which. After a restart, a typed "yes" withdraws the question instead; nothing is sent, and the button and "approve" still work.
 - **Typing "1" no longer confirms a change.** In earlier versions it did, because a number picked the first button.
 - **A changed record says so.** If the record changed after someone said yes, the next question has a note telling them to read it again.
 - **A lost reply comes with a clue.** For a change with a `preview`, Nate looks at the record again and says whether it shows the new values. The change still waits for `nate resolve`.

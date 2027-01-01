@@ -86,12 +86,16 @@ export const connectCommand: Command = {
         `  skipped: ${result.skipped.length}`,
         ...result.skipped.map((item) => `    ${item.operation}: ${item.reason}`),
         ...result.warnings.map((warning) => `  warning: ${warning}`),
+        ...(result.lookups === undefined ? [] : [
+          `  suggestion: for the previews below, add this under actions in ${result.file}, and grant it to everyone who may make the change.`,
+          ...result.lookups.split("\n").map((line) => `    ${line}`),
+        ]),
         ...result.suggestions.flatMap((item) => [
-          `  suggestion: show people what ${item.action} will change. Check this, then add it to ${result.file} under actions${/^preview:/.test(item.yaml) ? `.${item.action}` : ""}. ${item.note}`,
+          `  suggestion: show people what ${item.action} will change. Check this, then add it to ${result.file} under actions.${item.action}. ${item.note}`,
           ...item.yaml.split("\n").map((line) => `    ${line}`),
         ]),
       ],
-      data: { file: result.file, added: result.added, skipped: result.skipped, warnings: result.warnings, suggestions: result.suggestions },
+      data: { file: result.file, added: result.added, skipped: result.skipped, warnings: result.warnings, suggestions: result.suggestions, lookups: result.lookups },
       next: `nate add <assistant> --name <name> --purpose <purpose> --action ${first.includes(".") ? first : `${id}.${first}`}`,
     };
   },
