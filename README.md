@@ -6,7 +6,7 @@ Nate is Open Assistants Lab’s self-hosted toolkit for engineers to deploy AI a
 
 **Work through the agent you already use.** Engineers could drive Nate from Etti, Claude Code, Codex, Pi or OpenCode; owners from Ade, Muse, dots or Claude Duet. This is the intended direction, not current support.
 
-**Status: early build.** The engineer's path works on made-up data: connect a business system, set access, try questions, test, and package for a server. Nothing is published. It has answered questions through a real model on made-up data, and has not run against a real business system.
+**Status: early build.** The engineer's path works on made-up data: connect a business system, set access, try questions, test, and package for a server. The source is public so you can read and try it. There is no npm package yet, settings may change between versions, and it is not proven in production.
 
 **Nate builds assistants; your coding agent does the building.** Nate has no coding agent or build mode of its own. Point your agent at the [Nate skill](skills/nate/SKILL.md).
 
