@@ -37,6 +37,8 @@ export interface CompiledAction {
   /** For a system with its own access rules: the header that names who is asking, and which of their ids it takes. */
   person?: SystemPerson;
   params: ActionParam[];
+  /** Writes only. Absent: the person is shown the inputs as they are. */
+  preview?: CompiledPreview;
   /** Input that carries the scope (a site, account or region). Absent: the action cannot be limited by scope. */
   scopeParam?: string;
   response: {
@@ -57,6 +59,38 @@ export interface CompiledAction {
     /** Lists only. The reply field whose value proves the reply holds every row. Absent: coverage is unknown. `countsRows`: the field counts every row there is. */
     complete?: { field: string; equals: string | number | boolean | null } | { field: string; countsRows: true };
   };
+}
+
+/** Which record a change is about, and what will be different. Names come from the business, never from Nate. */
+export interface CompiledPreview {
+  /** The read that returns the record: `<system>.<action>`. */
+  lookup: string;
+  /** The lookup's input: the change's input it takes its value from. */
+  with: Record<string, string>;
+  /** For a lookup that returns a list: the row's field that must equal the change's input. */
+  find?: Record<string, string>;
+  /** Fields that say which record it is, such as a name. */
+  title: string[];
+  changes: PreviewChange[];
+}
+
+export interface PreviewChange {
+  label: string;
+  /** Field of the record as it is now. */
+  now: string;
+  /** The change's input that replaces it. */
+  after?: string;
+  /** What it will be, when the change has one fixed result, such as `cancelled`. */
+  becomes?: string | number | boolean;
+  /** Shows ids by their names, from a read that lists them. */
+  names?: PreviewNames;
+}
+
+export interface PreviewNames {
+  lookup: string;
+  with: Record<string, string>;
+  id: string;
+  name: string;
 }
 
 export interface SystemPerson {
@@ -129,7 +163,8 @@ export interface Receipt {
   /** Unique per record line's subject: one call has one id across its lines. */
   id: string;
   at: string;
-  phase: "denied" | "attempted" | "settled" | "resolved";
+  /** `asked`: a preview was shown to the person. Nothing was sent. */
+  phase: "asked" | "denied" | "attempted" | "settled" | "resolved";
   person: string;
   assistant: string;
   revision: string;
@@ -142,6 +177,8 @@ export interface Receipt {
   /** Hash of person-independent action + input, to recognise the same change. */
   inputHash: string;
   confirmed?: boolean;
+  /** Fingerprint of the preview the person was shown. */
+  shown?: string;
   outcome?: "ok" | "failed" | "unknown" | "happened" | "did_not_happen";
   httpStatus?: number;
   reason?: string;

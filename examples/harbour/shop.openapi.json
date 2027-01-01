@@ -127,6 +127,63 @@
       }
     },
     "/sites/{siteId}/prices/{itemId}": {
+      "get": {
+        "operationId": "getPrice",
+        "summary": "The price of one item at one site",
+        "parameters": [
+          {
+            "name": "siteId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "itemId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "siteId": {
+                      "type": "string"
+                    },
+                    "siteName": {
+                      "type": "string"
+                    },
+                    "itemId": {
+                      "type": "string"
+                    },
+                    "itemName": {
+                      "type": "string"
+                    },
+                    "price": {
+                      "type": "number",
+                      "nullable": true,
+                      "description": "Null when no price is set"
+                    },
+                    "cost": {
+                      "type": "number",
+                      "description": "Unit cost. Confidential."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
       "put": {
         "operationId": "setPrice",
         "summary": "Change the selling price of an item at one site",

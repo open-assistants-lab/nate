@@ -117,7 +117,7 @@ export async function sessionReceipts(app: RunningApp, session: string | undefin
 }
 
 export function summarize(receipts: Receipt[]): Activity {
-  const used = [...new Set(receipts.filter((receipt) => receipt.phase !== "denied").map((receipt) => receipt.action))];
+  const used = [...new Set(receipts.filter((receipt) => receipt.phase !== "denied" && receipt.phase !== "asked").map((receipt) => receipt.action))];
   const denied = receipts
     .filter((receipt) => receipt.phase === "denied")
     .map((receipt) => ({ action: receipt.action, reason: receipt.reason ?? "no reason was recorded" }));

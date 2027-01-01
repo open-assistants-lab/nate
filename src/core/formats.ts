@@ -99,6 +99,27 @@ const ResponseSchema = z.strictObject({
   ]).optional()
 });
 
+const InputMapSchema = z.record(NonEmpty, NonEmpty);
+const LABEL = /^[^\p{C}\p{Zl}\p{Zp}:→]{1,60}$/u;
+
+/** Shows the person what a change does to the record, using lookups the system already has. */
+const PreviewSchema = z.strictObject({
+  /** A read in the same system that returns the record. */
+  lookup: IdSchema,
+  with: InputMapSchema.optional(),
+  /** When the lookup returns a list: row field, and the change's input it must equal. */
+  find: InputMapSchema.refine((find) => Object.keys(find).length > 0, "must name at least one row field").optional(),
+  title: z.array(NonEmpty).optional(),
+  changes: z.record(NonEmpty, z.strictObject({
+    now: NonEmpty,
+    after: NonEmpty.optional(),
+    becomes: z.union([z.string(), z.number(), z.boolean()]).optional(),
+    names: z.strictObject({ lookup: IdSchema, with: InputMapSchema.optional(), id: NonEmpty, name: NonEmpty }).optional()
+  }).refine((change) => change.after === undefined || change.becomes === undefined, "use after for an input, or becomes for a fixed result, not both"))
+    .refine((changes) => Object.keys(changes).length > 0, "must name at least one value")
+    .refine((changes) => Object.keys(changes).every((label) => LABEL.test(label)), "each needs a short label without a colon or an arrow")
+});
+
 export const SystemActionSchema = z.strictObject({
   operation: NonEmpty,
   effect: z.enum(["read", "write"]).optional(),
@@ -108,6 +129,7 @@ export const SystemActionSchema = z.strictObject({
   /** The name the model and the business's own screens see. Default: `<system>_<action>`. */
   tool: IdSchema.optional(),
   scopeParam: NonEmpty.optional(),
+  preview: PreviewSchema.optional(),
   response: ResponseSchema.optional()
 });
 
@@ -187,6 +209,7 @@ export const TestsFileSchema = z.strictObject({
 export type NateFile = z.infer<typeof NateFileSchema>;
 export type SystemFile = z.infer<typeof SystemFileSchema>;
 export type SystemAction = z.infer<typeof SystemActionSchema>;
+export type PreviewDefinition = z.infer<typeof PreviewSchema>;
 export type AssistantFile = z.infer<typeof AssistantFileSchema>;
 export type TestCase = z.infer<typeof TestCaseSchema>;
 export type TestsFile = z.infer<typeof TestsFileSchema>;

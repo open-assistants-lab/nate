@@ -97,6 +97,8 @@ conversation.state = session.state;
 
 **Show a pending confirmation, and answer it.** When `result.status` is `awaiting-input`, `result.interactions` lists each change the assistant wants to make. `interaction.request.prompt` is the exact change: the action and every value it will send. Show all of it, escaped, with Confirm and Cancel buttons. Nothing has changed yet.
 
+It is plain text, one item to a line, so you can lay it out your own way. The first line is the action. With a [preview](confirming-changes.md), the next line says which record it is, if the definition names one, and then come lines such as `Price: 8 → 9`. Any value that contains a line break, a quote or an arrow is quoted, so splitting a line at its first `: ` and at ` → ` is safe. Show a line you do not recognise as it is.
+
 ```js
 // Confirm: approve. Cancel: deny. Both come from the same person's conversation.
 // `pending` is what you stored from result.interactions when the question was shown.

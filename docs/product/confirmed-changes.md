@@ -1,6 +1,14 @@
 # Confirmed changes a person can understand
 
-**Owner decision, 1 January 2027: this is 0.2.0, after [0.1.0](0.1.0-release-readiness.md).** See [Agreed for 0.2.0](#agreed-for-020) for what changed after review.
+**Owner decision, 1 January 2027: only the general part is built, as 0.1.1.** The requirements below were written from one application and ask for more than most systems offer.
+
+| Built in 0.1.1 | Waits until a customer needs it |
+|---|---|
+| Now and after, from an ordinary lookup | Previews, versions and expiry supplied by the business system (R-A, R-B) |
+| Looking again just before sending | Read-back and outcome actions (R-F) |
+| Text any app can lay out | Several records at once (R-G), choosing between similar names (R-D) |
+
+The test for being general: a price, a booking and someone's access all work with no change to Nate's code (`test/unit/preview.test.ts`). No rules engine, access product or ontology was added; each change names its record, how to look it up and which fields matter. How to use it: [Show what a change will do](../guides/confirming-changes.md).
 
 **1 January 2027 · Requirements for development · Code baseline `949b06f`.** Written from connecting one real application to Nate. All examples are made up. Proposed by the application's side: the owner decides scope and order, and [the current brief](next-development.md) puts reporting first. This adds to [S3](reference-scenarios.md) and R6 in the [product requirements](product-requirements.md). It leaves out S3's independent approver.
 
@@ -150,7 +158,7 @@ These are separate from the work above, but the first two matter before any real
 4. **Keep part of a long explanation.** Over 4,000 characters, a refusal's explanation is dropped completely, so the model cannot correct its request.
 5. **Conversations end when `people.yaml` changes or storage is replaced.** Without special handling, the app's message box stayed locked for 40 seconds. Document it, with a reply the app can recognise.
 
-## Agreed for 0.2.0
+## Agreed after review
 
 Reviewed against Nate and Eve 1.29.0 on 1 January 2027. Where this differs from the text above, this wins.
 
@@ -166,7 +174,7 @@ Reviewed against Nate and Eve 1.29.0 on 1 January 2027. Where this differs from 
 - **Two kinds of preview.** A system that has a preview action gives the strong kind, with `version`. Most outside systems have none, so Nate can also build one from a named lookup. That kind shows names and current values but cannot promise the record stayed the same: read again just before sending, refuse if it differs, and say in the guide that a small gap remains.
 - **Keep what was shown.** Nate decides again after the press and after a restart. Both must use the stored preview, its `version` and expiry, tied to that call and person. Never fetch a new one silently.
 - **Read-back goes to the person, not the model.** R-C and R-F conflict otherwise. The model hears only whether it matched.
-- **Later than 0.2.0:** several records at once (R-G), choosing between similar names (R-D in full), and settling an uncertain change inside the app. Until then `nate resolve` stays the way to settle one.
+- **Later:** several records at once (R-G), choosing between similar names (R-D in full), and settling an uncertain change inside the app. Until then `nate resolve` stays the way to settle one.
 - **First real change:** something smaller than access, such as approving a count. The access example stays as the made-up test, because it is the harder one.
 
 ## Not asked for
@@ -182,4 +190,4 @@ Reviewed against Nate and Eve 1.29.0 on 1 January 2027. Where this differs from 
 2. R-F and R-H. Then try it with a real application on a test system.
 3. R-D in full, and R-G.
 
-**Answered:** this goes before reporting work. The limit for several records is open, because they are not in 0.2.0.
+**Answered:** this goes before reporting work. The limit for several records is open, because they are not in 0.1.1.

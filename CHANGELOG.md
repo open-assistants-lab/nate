@@ -2,6 +2,14 @@
 
 Versions of the Nate toolkit. `nate release` numbers a business project, which is a different thing. Anything that changes what people are asked, what is sent or what is recorded is listed under **Behaves differently**.
 
+## 0.1.1 — not yet released
+
+- **People see what a change will do.** Name a lookup the system already has, and the confirmation shows the record by name, with each value now and after. Nothing about a system is built into Nate. See `docs/guides/confirming-changes.md`.
+- **Nate looks again just before sending.** If the record changed after it was shown, nothing is sent. A small gap remains that only the business system can close.
+- The model does not receive what the person was shown. Receipts have a new phase, `asked`, with a fingerprint and no values.
+- `nate check` finds people who may make a change but not see what it changes.
+- A change without a `preview` works as before. Projects made with 0.1.0 need no edits.
+
 ## 0.1.0 — 1 January 2027
 
 The first numbered version, for private use by developers. Not published anywhere.
@@ -25,8 +33,8 @@ The first numbered version, for private use by developers. Not published anywher
 ### Known limits
 
 - After a restart, a typed "approve" with two changes waiting confirms the first one shown. Buttons are not affected.
-- Confirmations show the values that will be sent, not names or what the record holds now. Planned for 0.2.0.
-- Systems must have an API description and a fixed login. Signing in with OAuth, and MCP servers, are planned for 0.3.0.
+- Confirmations show the values that will be sent, not names or what the record holds now. Added in 0.1.1.
+- Systems must have an API description and a fixed login. Signing in with OAuth, and MCP servers, are planned for 0.2.0.
 - `receipts.jsonl` is never trimmed, and is read in full for each change.
 - The base image and its operating system packages are not fixed by digest.
 - Not tried against a real business system, real Telegram or a Linux server by anyone outside the project.

@@ -45,6 +45,10 @@ export async function startHarbourApi(port = 0): Promise<HarbourApi> {
     if (req.method === "GET" && url.pathname === "/sites") return send(200, [{ siteId: "north", siteName: "North Street" }, { siteId: "harbour", siteName: "Harbour Quay" }]);
     if (req.method === "GET" && url.pathname === "/jobs") return send(200, api.state.jobs.filter((j) => !site || j.siteId === site));
     const price = /^\/sites\/([^/]+)\/prices\/([^/]+)$/.exec(url.pathname);
+    if (req.method === "GET" && price) {
+      const site = price[1] === "north" ? "North Street" : "Harbour Quay";
+      return send(200, { siteId: price[1], siteName: site, itemId: price[2], itemName: price[2]!.replace(/^./, (c) => c.toUpperCase()), price: api.state.prices[`${price[1]}/${price[2]}`] ?? null, cost: 3.1 });
+    }
     if (req.method === "PUT" && price) {
       const value = await body(req);
       const mode = api.nextWrite;

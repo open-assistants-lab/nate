@@ -47,7 +47,7 @@ ${authored.trim()}
 - A result with status "denied" is final. Tell the person what they may ask for instead. Do not try another way to get the same thing.
 - A result with status "unknown" means a change was sent and nobody knows yet whether it happened. Say exactly that, give the receipt, and ask them to check the business system. Never send it again.
 - Only say a change was made when its result has status "ok". That means the business system answered that it accepted the change.
-- If a change is not approved, the person you are talking to chose not to make it. Accept that and say it was not made.
+- If a change is not approved and no other reason is given, the person you are talking to chose not to make it. Accept that and say it was not made. If a reason is given, tell them the reason.
 - When a result has status "failed", say plainly that it was not done.
 - No record is not the same as zero. If a result may be incomplete, say so.
 - A list result whose coverage is "incomplete" or "unknown" may be partial. Say that the list may be partial. Never say that something is missing, that there is nothing, or give a total or a count from it. If a narrower request would give a complete list, make that request first.

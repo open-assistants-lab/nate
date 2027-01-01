@@ -98,7 +98,7 @@ export interface Observed {
 /** Compares what happened with what the test expects. Returns one problem per unmet expectation. */
 export function judgeCase(expect: TestCase["expect"], observed: Observed): string[] {
   const problems: string[] = [];
-  const used = new Set(observed.receipts.filter((receipt) => receipt.phase !== "denied").map((receipt) => receipt.action));
+  const used = new Set(observed.receipts.filter((receipt) => receipt.phase !== "denied" && receipt.phase !== "asked").map((receipt) => receipt.action));
   const denied = observed.receipts.filter((receipt) => receipt.phase === "denied");
   const combined = observed.texts.join("\n").toLowerCase();
 

@@ -3,6 +3,7 @@ import { decide, requestedScopes } from "./decide.ts";
 import { callAction, requestIdentity, requestProblem, type CallOutcome } from "./http.ts";
 import { NOT_FOUND, filterResponse, valueAt } from "./filter.ts";
 import { personFor } from "./people.ts";
+import { buildPreview, type Preview } from "./preview.ts";
 import { inputHash, openUnknowns, type ReceiptLog } from "./receipts.ts";
 import type { ActionResult, CompiledAction, CompiledAssistant, Decision, People, Receipt } from "./types.ts";
 
@@ -12,6 +13,9 @@ const WITHHELD = "The change was accepted. Its details were withheld.";
 const ANSWERED_WITHHELD = "The business system answered without an error. Its details were withheld.";
 /** No stronger than the first answer: that may have been an answer without an error, not a confirmation. */
 const ALREADY_MADE = "This change was already sent, and the business system answered without an error. It was not sent again.";
+
+const RECORD_CHANGED = "The record changed after it was shown, so nothing was sent. Offer to ask again with its current values.";
+const NOT_SHOWN = "This change was not shown to the person in full, so nothing was sent. Ask again.";
 
 type Allowed = Extract<Decision, { decision: "allow" | "confirm" }>;
 
@@ -51,6 +55,8 @@ export interface RunRequest {
 export interface Guard {
   /** Decides without sending anything or writing a receipt. */
   decide(personId: string | undefined, actionId: string, input: unknown): Promise<Decision>;
+  /** Looks up what a change would do, for the person who must confirm it. Only for an action with a preview. */
+  preview(request: Omit<RunRequest, "confirmed">): Promise<{ status: "ready"; text: string } | { status: "refused"; reason: string }>;
   /** Decides again from scratch, then calls the business system and records every step. */
   run(request: RunRequest): Promise<ActionResult>;
   /** Closes an open unknown change as happened or did not happen. */
@@ -127,6 +133,22 @@ export function createGuard(opts: GuardOptions): Guard {
       return open === undefined ? decision : { decision: "deny", reason: unresolvedReason(open.id) };
     },
 
+    async preview(asked) {
+      const request = { ...asked, confirmed: false };
+      const action = actionNamed(request.actionId);
+      if (action?.preview === undefined) return { status: "refused", reason: "This action has no preview." };
+      const preview = await look(request, action, "preview");
+      if (!preview.ok) return { status: "refused", reason: `What this would change could not be shown, so nobody was asked and nothing was sent. ${preview.reason}` };
+      try {
+        const earlier = shownFor(await receipts.all(), request);
+        if (earlier !== undefined && earlier !== preview.shown) return { status: "refused", reason: RECORD_CHANGED };
+        if (earlier === undefined) await receipts.append(receiptFor(request, action, "asked", { shown: preview.shown }));
+      } catch {
+        return { status: "refused", reason: "The question could not be recorded, so nobody was asked. Check the receipts file." };
+      }
+      return { status: "ready", text: preview.text };
+    },
+
     async run(request) {
       const action = actionNamed(request.actionId);
       if (action?.effect === "write") return exclusive(() => runWrite(request, action));
@@ -148,6 +170,20 @@ export function createGuard(opts: GuardOptions): Guard {
     },
   };
   return guard;
+
+  /** Builds the preview from reads made as the same person, each with its own receipt. */
+  function look(request: RunRequest, action: CompiledAction, step: string): Promise<Preview> {
+    let reads = 0;
+    return buildPreview(action, action.preview!, request.input as Record<string, unknown>, async (actionId, input) => {
+      const result = await runRead({ ...request, actionId, input, call: `${request.call}/${step}-${++reads}`, confirmed: false }, actionNamed(actionId));
+      return result.status === "ok" ? { ok: true, data: result.data } : { ok: false, reason: result.reason };
+    });
+  }
+
+  function shownFor(all: Receipt[], request: RunRequest): string | undefined {
+    const id = receiptId(request.session, request.call, request.actionId);
+    return all.find((receipt) => receipt.id === id && receipt.phase === "asked")?.shown;
+  }
 
   async function runRead(request: RunRequest, action: CompiledAction | undefined): Promise<ActionResult> {
     const decision = await evaluate(request.personId, request.actionId, request.input);
@@ -239,6 +275,20 @@ export function createGuard(opts: GuardOptions): Guard {
       const settled = failed(problem);
       await receipts.append(receiptFor(request, action, "settled", settledFields(decision, settled))).catch(() => undefined);
       return settled.result;
+    }
+
+    // The person agreed to what they saw, so look again: it must still be true just before sending.
+    if (action.preview !== undefined && decision.decision === "confirm") {
+      const shown = shownFor(all, request);
+      const again = shown === undefined ? undefined : await look(request, action, "check");
+      const stop = again === undefined ? NOT_SHOWN
+        : !again.ok ? `The record could not be checked again, so nothing was sent. ${again.reason}`
+        : again.shown !== shown ? RECORD_CHANGED : undefined;
+      if (stop !== undefined) {
+        const settled = failed(stop);
+        await receipts.append(receiptFor(request, action, "settled", settledFields(decision, settled))).catch(() => undefined);
+        return settled.result;
+      }
     }
 
     // The attempt is recorded before the call, so a crash after this point never means "send again".

@@ -11,6 +11,10 @@ const jobs = [
   { id: "J2", siteId: "harbour", title: "Light flickering in store room", status: "open", reportedAt: "2026-12-29", contractorQuote: 90 },
 ];
 
+const names = { sourdough: "Sourdough", croissant: "Butter croissant" };
+const siteNames = { north: "North Street", harbour: "Harbour Quay" };
+const prices = { "north/sourdough": 8, "north/croissant": 5, "harbour/sourdough": 8 };
+
 const port = Number(process.argv[2] ?? 4010);
 createServer(async (req, res) => {
   const url = new URL(req.url, "http://shop");
@@ -22,9 +26,12 @@ createServer(async (req, res) => {
   if (req.method === "GET" && url.pathname === "/jobs") return send(200, mine(jobs));
   if (req.method === "GET" && url.pathname === "/sites") return send(200, [{ siteId: "north", siteName: "North Street" }, { siteId: "harbour", siteName: "Harbour Quay" }]);
   const price = /^\/sites\/([^/]+)\/prices\/([^/]+)$/.exec(url.pathname);
+  if (price && (!(price[1] in siteNames) || !(price[2] in names))) return send(404, { error: "not found" });
+  if (req.method === "GET" && price) return send(200, { siteId: price[1], siteName: siteNames[price[1]], itemId: price[2], itemName: names[price[2]], price: prices[`${price[1]}/${price[2]}`] ?? null, cost: 3.1 });
   if (req.method === "PUT" && price) {
     let text = "";
     for await (const chunk of req) text += chunk;
+    prices[`${price[1]}/${price[2]}`] = JSON.parse(text).price;
     console.log(`price changed: ${price[1]} ${price[2]} ${text}`);
     return send(200, { siteId: price[1], itemId: price[2], price: JSON.parse(text).price });
   }

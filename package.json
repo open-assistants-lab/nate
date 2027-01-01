@@ -1,6 +1,6 @@
 {
   "name": "@open-assistants-lab/nate",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Deploy AI assistants for a business, from the coding agent you already use.",
   "license": "MIT",

@@ -13,7 +13,7 @@ tar -tzf "$OUT/$TGZ" | sed 's#^package/##' | sort > "$OUT/contents.txt"
 echo "files    $(wc -l < "$OUT/contents.txt" | tr -d ' ')"
 if grep -vE '^(package\.json|README\.md|LICENSE|CHANGELOG\.md|dist/|skills/|docs/guides/|examples/)' "$OUT/contents.txt"; then echo "FAIL: unexpected files"; exit 1; fi
 if grep -E '(^|/)(\.env|\.nate|node_modules)|\.(db|sqlite|jsonl|pem|key)$' "$OUT/contents.txt"; then echo "FAIL: local state"; exit 1; fi
-for need in dist/cli/main.js dist/eve/app-lock.json dist/eve/app-support.js dist/runtime/index.js skills/nate/SKILL.md docs/guides/first-assistant.md docs/guides/website.md docs/guides/own-tools.md examples/harbour/server.mjs; do
+for need in dist/cli/main.js dist/eve/app-lock.json dist/eve/app-support.js dist/runtime/index.js skills/nate/SKILL.md docs/guides/first-assistant.md docs/guides/website.md docs/guides/own-tools.md docs/guides/confirming-changes.md examples/harbour/server.mjs; do
   grep -qx "$need" "$OUT/contents.txt" || { echo "FAIL: $need is missing"; exit 1; }
 done
 # Everything compiled has a source file, so nothing was left behind in dist.

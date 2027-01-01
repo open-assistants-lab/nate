@@ -3,12 +3,12 @@ import { join } from "node:path";
 import { HttpError, UnauthenticatedError, extractBearerToken, type AuthFn } from "eve/channels/auth";
 import { defaultEveAuth, eveChannel } from "eve/channels/eve";
 import { defaultTelegramAuth, telegramChannel } from "eve/channels/telegram";
-import type { SessionAuthContext } from "eve/context";
+import { defineState, type SessionAuthContext } from "eve/context";
 import { defineTool } from "eve/tools";
 import type { ApprovalResponsePolicy } from "eve/tools/approval";
 import { generateText, type LanguageModel } from "ai";
 import {
-  ReceiptLog, accessFingerprint, createGuard, loadPeople, verifyWebToken,
+  ReceiptLog, accessFingerprint, createGuard, describeChange, headline, loadPeople, verifyWebToken,
   personFor, type CodeContext, type CodeTool, type CompiledAction, type CompiledAssistant, type Guard, type People, type Person,
 } from "../runtime/index.ts";
 
@@ -95,18 +95,12 @@ async function currentPerson(auth: SessionAuthContext | null | undefined): Promi
   return { id };
 }
 
-/** Text with line breaks or invisible characters is quoted and escaped, so it cannot pass for another line. */
-function visible(value: unknown): string {
-  const plain = typeof value === "string" && value !== "" && value.trim() === value && !/[\p{C}\p{Zl}\p{Zp}]/u.test(value);
-  if (plain) return value as string;
-  return JSON.stringify(value).replace(/[\p{C}\p{Zl}\p{Zp}]/gu, (c) => `\\u{${c.codePointAt(0)!.toString(16)}}`);
-}
+/** The inputs as they are, for a change with no preview. */
+export const describeInputs = (action: CompiledAction, input: unknown): string => [headline(action), ...describeChange(action, input)].join("\n");
 
-/** Every value that will be sent, so the person confirms the change and not a summary of it. */
-export function describeChange(action: CompiledAction, input: unknown): string {
-  const lines = Object.entries((input ?? {}) as Record<string, unknown>).map(([key, value]) => `${key}: ${visible(value)}`);
-  return [`${action.description} (${action.id})`, ...lines].join("\n");
-}
+/** What each waiting question says. Kept with the conversation, as the question itself is. */
+const shownText = defineState<Record<string, string>>("nate.shown", () => ({}));
+const MAX_SHOWN = 50;
 
 /** A change shown to a person and not answered yet. */
 interface Waiting { session: string; principal: string; call: string }
@@ -153,7 +147,12 @@ export function nateTool(config: CompiledAssistant, actionId: string) {
     },
     approval: {
       response: onlyWhoAsked,
-      prompt: ({ input }) => describeChange(action, input),
+      prompt: ({ input, callId }) => {
+        if (action.preview === undefined) return describeInputs(action, input);
+        const text = shownText.get()[callId];
+        if (text === undefined) throw new Error("The change could not be shown, so nobody was asked.");
+        return text;
+      },
       request: async ({ session, toolInput, callId }) => {
         const who = await currentPerson(session.auth.current);
         if (who.changed) return { type: "denied" as const, reason: ACCESS_CHANGED };
@@ -163,9 +162,15 @@ export function nateTool(config: CompiledAssistant, actionId: string) {
           return "not-applicable" as const;
         }
         if (decision.decision === "allow") return "not-applicable" as const;
-        if (describeChange(action, toolInput).length > MAX_PROMPT) {
-          return { type: "denied" as const, reason: "This change is too large to confirm safely. Split it up." };
+        let text = action.preview === undefined ? describeInputs(action, toolInput) : shownText.get()[callId];
+        // Eve asks again after the person answers. What they saw stays; the guard checks the record before sending.
+        if (text === undefined) {
+          const preview = await guardFor(config).preview({ personId: who.id, actionId, input: toolInput, session: session.id, call: callId });
+          if (preview.status === "refused") return { type: "denied" as const, reason: preview.reason };
+          text = preview.text;
+          shownText.update((all) => Object.fromEntries([...Object.entries(all), [callId, preview.text]].slice(-MAX_SHOWN)));
         }
+        if (text.length > MAX_PROMPT) return { type: "denied" as const, reason: "This change is too large to confirm safely. Split it up." };
         waiting.set(`${session.id}/${callId}`, { session: session.id, principal: session.auth.current?.principalId ?? "", call: callId });
         return "user-approval" as const;
       },

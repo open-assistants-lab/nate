@@ -1,0 +1,128 @@
+import { createHash } from "node:crypto";
+import { canonicalJson } from "./canonical.ts";
+import type { CompiledAction, CompiledPreview, PreviewNames } from "./types.ts";
+
+type Row = Record<string, unknown>;
+
+/** What the person is shown, and a fingerprint of it that changes when the record does. */
+export type Preview = { ok: true; text: string; shown: string } | { ok: false; reason: string };
+
+/** Reads through the guard, as the same person. Gives the record, or the rows of a list. */
+export type LookUp = (actionId: string, input: Row) => Promise<{ ok: true; data: unknown } | { ok: false; reason: string }>;
+
+const NOTHING = "(none)";
+const SAME = "(no change)";
+
+/** Text that could pass for another line, a list, an arrow or Nate's own words is quoted and escaped. */
+export function visible(value: unknown): string {
+  const plain = typeof value === "string" && value !== "" && value.trim() === value
+    && !/[\p{C}\p{Zl}\p{Zp}"→]/u.test(value) && value !== NOTHING && !value.endsWith(SAME);
+  if (plain) return value;
+  return JSON.stringify(value).replace(/[\p{C}\p{Zl}\p{Zp}]/gu, (c) => `\\u{${c.codePointAt(0)!.toString(16)}}`);
+}
+
+/** Every value that will be sent, so the person confirms the change and not a summary of it. */
+export function describeChange(action: CompiledAction, input: unknown, leaveOut: ReadonlySet<string> = new Set()): string[] {
+  return Object.entries((input ?? {}) as Row).filter(([key]) => !leaveOut.has(key)).map(([key, value]) => `${key}: ${visible(value)}`);
+}
+
+export const headline = (action: CompiledAction): string => `${action.description} (${action.id})`;
+
+/** Looks up the record a change is about and says what will be different. Knows nothing about the system. */
+export async function buildPreview(action: CompiledAction, preview: CompiledPreview, input: Row, lookUp: LookUp): Promise<Preview> {
+  const found = await lookUp(preview.lookup, inputsFor(preview.with, input));
+  if (!found.ok) return found;
+  const record = oneRecord(found.data, preview.find, input);
+  if (typeof record === "string") return { ok: false, reason: record };
+
+  const title = preview.title.map((field) => record[field]);
+  const lines: string[] = [];
+  const now: unknown[] = [];
+  for (const change of preview.changes) {
+    if (!Object.hasOwn(record, change.now)) return { ok: false, reason: `The record has no ${change.now} that this person may see.` };
+    now.push(record[change.now]);
+    let names: Names | undefined;
+    if (change.names !== undefined) {
+      const loaded = await loadNames(change.names, input, lookUp);
+      if ("reason" in loaded) return { ok: false, reason: loaded.reason };
+      names = loaded.names;
+    }
+    const before = list(record[change.now], names);
+    const changes = change.becomes !== undefined || (change.after !== undefined && input[change.after] !== undefined);
+    if (!changes) {
+      lines.push(`${change.label}: ${before.text}`);
+      continue;
+    }
+    const next = list(change.becomes ?? input[change.after!], names);
+    if (next.unnamed) return { ok: false, reason: `${change.label} names something ${action.system} does not list.` };
+    lines.push(before.text === next.text ? `${change.label}: ${before.text} ${SAME}` : `${change.label}: ${before.text} → ${next.text}`);
+  }
+
+  const covered = new Set(preview.changes.flatMap((change) => change.after ?? []));
+  const text = [
+    headline(action),
+    ...(title.length === 0 ? [] : [title.map((value) => (typeof value === "string" && value.includes(": ") ? JSON.stringify(visible(value)) : list(value).text)).join(", ")]),
+    ...lines,
+    ...describeChange(action, input, covered),
+  ].join("\n");
+  // The values as they came too: "8" and 8 read the same but are not the same record.
+  return { ok: true, text, shown: createHash("sha256").update(canonicalJson({ text, title, now })).digest("hex") };
+}
+
+function inputsFor(mapping: Record<string, string>, input: Row): Row {
+  return Object.fromEntries(Object.entries(mapping).filter(([, from]) => input[from] !== undefined).map(([to, from]) => [to, input[from]]));
+}
+
+function oneRecord(data: unknown, find: Record<string, string> | undefined, input: Row): Row | string {
+  if (find === undefined) return isRow(data) ? data : "The lookup did not return one record.";
+  const matches = rowsOf(data).filter((row) => Object.entries(find).every(([field, from]) => sameId(row[field], input[from])));
+  if (matches.length > 1) return "More than one record matches, so it is not clear which one would change.";
+  return matches[0] ?? "No record matches, or this person may not see it.";
+}
+
+const rowsOf = (data: unknown): Row[] => (isRow(data) && Array.isArray(data.items) ? data.items.filter(isRow) : []);
+
+/** An address holds text, so a system that counts in numbers still matches. */
+function sameId(a: unknown, b: unknown): boolean {
+  const scalar = (value: unknown) => typeof value === "string" || typeof value === "number";
+  return scalar(a) && scalar(b) && String(a) === String(b);
+}
+
+type Names = Map<string, string>;
+
+async function loadNames(source: PreviewNames, input: Row, lookUp: LookUp): Promise<{ names: Names } | { reason: string }> {
+  const found = await lookUp(source.lookup, inputsFor(source.with, input));
+  if (!found.ok) return { reason: found.reason };
+  const names: Names = new Map();
+  const ids = new Map<string, Set<string>>();
+  for (const row of rowsOf(found.data)) {
+    const id = row[source.id];
+    const name = row[source.name];
+    if ((typeof id !== "string" && typeof id !== "number") || typeof name !== "string" || name === "") continue;
+    if (names.has(String(id)) && names.get(String(id)) !== name) return { reason: `${source.lookup} gives one ${source.id} two names.` };
+    names.set(String(id), name);
+    ids.set(name, (ids.get(name) ?? new Set()).add(String(id)));
+  }
+  for (const [id, name] of names) names.set(id, ids.get(name)!.size > 1 ? `${visibleItem(name)} [${visible(id)}]` : visibleItem(name));
+  return { names };
+}
+
+/** One value or a list of them. With `names`, ids become names; `unnamed` says one had none. */
+function list(value: unknown, names?: Names): { text: string; unnamed: boolean } {
+  let unnamed = false;
+  const one = (item: unknown, many: boolean): string => {
+    const name = typeof item === "string" || typeof item === "number" ? names?.get(String(item)) : undefined;
+    if (names !== undefined && name === undefined) unnamed = true;
+    return name ?? (many ? visibleItem(item) : visible(item));
+  };
+  if (value === undefined || value === null || value === "" || (Array.isArray(value) && value.length === 0)) return { text: NOTHING, unnamed };
+  const text = Array.isArray(value) ? value.map((item) => one(item, true)).join(", ") : one(value, false);
+  return { text, unnamed };
+}
+
+/** Inside a list, a comma would look like two items. */
+const visibleItem = (value: unknown): string => (typeof value === "string" && value.includes(",") ? JSON.stringify(visible(value)) : visible(value));
+
+function isRow(value: unknown): value is Row {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}

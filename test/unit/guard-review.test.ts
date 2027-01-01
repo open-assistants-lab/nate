@@ -5,7 +5,7 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
-import { describeChange } from "../../src/eve/app-support.ts";
+import { describeInputs } from "../../src/eve/app-support.ts";
 import { ReceiptLog, createGuard, type ActionParam, type CompiledAction, type Grant } from "../../src/runtime/index.ts";
 
 type Seen = { method: string; url: string; body: string; headers: IncomingMessage["headers"] };
@@ -85,7 +85,7 @@ test("an omitted input named like an object method is not sent", async (t) => {
 
 test("a value cannot forge or hide a line of the confirmation", () => {
   const action = { id: "shop.act", description: "Order stock" } as CompiledAction;
-  const text = describeChange(action, { sku: "A-1\nqty: 1", name: "a\u202eb", qty: 500 });
+  const text = describeInputs(action, { sku: "A-1\nqty: 1", name: "a\u202eb", qty: 500 });
   assert.equal(text.split("\n").filter((l) => l.startsWith("qty:")).length, 1);
   assert.match(text, /shop\.act/);
   assert.doesNotMatch(text, /\u202e/);

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readdir, readFile, stat } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
-import type { ActionParam, CompiledAction, CompiledAssistant, JsonSchema } from "../runtime/types.ts";
+import type { ActionParam, CompiledAction, CompiledAssistant, CompiledPreview, JsonSchema } from "../runtime/types.ts";
 import { ProjectError } from "./errors.ts";
 import {
   AssistantFileSchema,
@@ -10,6 +10,7 @@ import {
   type NateFile,
   NateFileSchema,
   parseYamlFile,
+  type PreviewDefinition,
   type SystemAction,
   SystemFileSchema,
   type SystemFile,
@@ -169,6 +170,13 @@ export function compileAssistant(project: Project, id: string): CompiledAssistan
     if (!hidden.has(ref)) toolOwners.set(compiled.toolName, ref);
     actions.push(hidden.has(ref) ? { ...compiled, hidden: true } : compiled);
   }
+  // A preview's lookups come along by themselves. The model is not offered them unless the assistant lists them.
+  for (const ref of new Set(actions.flatMap((action) => previewLookups(action)))) {
+    if (actions.some((action) => action.id === ref)) continue;
+    const [systemId = "", name = ""] = ref.split(".");
+    const system = project.systems[systemId]!;
+    actions.push({ ...compileAction(project, systemId, system, name, system.file.actions[name]!), hidden: true });
+  }
   for (const name of assistant.file.tools ?? []) {
     if (toolOwners.has(name)) {
       throw new ProjectError(`${assistantFile}: the tool ${name} has the same name as ${toolOwners.get(name)}.`, { file: join(project.root, assistantFile), hint: "Rename one of them." });
@@ -295,6 +303,7 @@ function compileAction(
     });
   }
   checkResponse(operation, definition, where, fileAbs);
+  const preview = definition.preview === undefined ? undefined : compilePreview(project, systemId, system, definition, definition.preview, inputNames, where, fileAbs);
 
   return {
     id: `${systemId}.${actionName}`,
@@ -310,8 +319,52 @@ function compileAction(
     ...(system.file.person === undefined ? {} : { person: system.file.person }),
     params,
     ...(definition.scopeParam === undefined ? {} : { scopeParam: definition.scopeParam }),
+    ...(preview === undefined ? {} : { preview }),
     response: definition.response ?? {}
   };
+}
+
+/** Every read a change's preview makes. */
+export function previewLookups(action: CompiledAction): string[] {
+  const { preview } = action;
+  return preview === undefined ? [] : [...new Set([preview.lookup, ...preview.changes.flatMap((change) => change.names?.lookup ?? [])])];
+}
+
+/** Checked here, so a mistake is found by `nate check` and not by the first person asked to confirm. */
+function compilePreview(
+  project: Project, systemId: string, system: LoadedSystem, definition: SystemAction, preview: PreviewDefinition, inputs: string[], where: string, file: string
+): CompiledPreview {
+  const stop = (message: string, hint: string): never => { throw new ProjectError(`${where}: preview ${message}`, { file, hint }); };
+  if (definition.effect !== "write") stop("is only for a change.", "Remove it from this read.");
+  const fromInput = (name: string) => inputs.includes(name) || stop(`uses "${name}", which is not one of this change's inputs.`, `Its inputs are: ${inputs.join(", ") || "none"}.`);
+
+  const lookUp = (name: string, mapping: Record<string, string>, isList: boolean, fields: string[]): string => {
+    const read = system.file.actions[name];
+    if (read === undefined) return stop(`uses ${name}, which is not an action in systems/${systemId}.yaml.`, "Add the lookup as an action with effect: read.");
+    if (read.effect !== "read") return stop(`uses ${name}, which is not a read.`, "A preview may only look. Use an action with effect: read.");
+    const compiled = compileAction(project, systemId, system, name, read);
+    for (const from of Object.values(mapping)) fromInput(from);
+    const takes = compiled.params.map((param) => param.name);
+    for (const to of Object.keys(mapping)) if (!takes.includes(to)) stop(`gives ${name} "${to}", which it does not take.`, `Its inputs are: ${takes.join(", ") || "none"}.`);
+    for (const param of compiled.params) if (param.required && !(param.name in mapping)) stop(`does not give ${name} its required input "${param.name}".`, `Add with: { ${param.name}: <an input of this change> }.`);
+    if (isList && compiled.response.items === undefined) stop(`needs a list from ${name}, which returns one record.`, "Set response.items on that lookup, or remove find.");
+    if (!isList && compiled.response.items !== undefined) stop(`needs one record, but ${name} returns a list.`, "Add find: { <row field>: <an input of this change> }.");
+    const operation = findOperation(system.spec, read.operation, file);
+    const properties = operation?.responseSchema === undefined ? undefined : rowSchema(operation.responseSchema, compiled.response.items)?.properties;
+    const known = compiled.response.fields ?? (isObject(properties) ? Object.keys(properties) : undefined);
+    for (const field of fields) if (known !== undefined && !known.includes(field)) stop(`uses the field "${field}", which ${name} does not return.`, `It returns: ${known.join(", ") || "nothing"}.`);
+    return compiled.id;
+  };
+
+  const changes = Object.entries(preview.changes).map(([label, { names, ...change }]) => {
+    if (change.after !== undefined) fromInput(change.after);
+    return { label, ...change, ...(names === undefined ? {} : { names: { ...names, with: names.with ?? {}, lookup: lookUp(names.lookup, names.with ?? {}, true, [names.id, names.name]) } }) };
+  });
+  for (const from of Object.values(preview.find ?? {})) fromInput(from);
+  const title = preview.title ?? [];
+  const mapping = preview.with ?? {};
+  const fields = [...title, ...Object.keys(preview.find ?? {}), ...changes.map((change) => change.now)];
+  return { lookup: lookUp(preview.lookup, mapping, preview.find !== undefined, fields), with: mapping, ...(preview.find === undefined ? {} : { find: preview.find }), title, changes };
 }
 
 function selectInputs(operation: Operation, definition: SystemAction, where: string, file: string): ActionParam[] {

@@ -5,7 +5,7 @@ About ten minutes, on made-up data. You need Node 24 or later, and Docker only f
 Install Nate from the package you were given, then check it:
 
 ```bash
-npm install -g ./open-assistants-lab-nate-0.1.0.tgz
+npm install -g ./open-assistants-lab-nate-0.1.1.tgz
 nate --version
 NATE_HOME=$(npm root -g)/@open-assistants-lab/nate
 ```
@@ -40,6 +40,8 @@ nate ask stock_checker --as maria 'call:shop_set_price {"siteId":"north","itemId
 ```
 
 The first answers. The second is refused, and the shop is never asked. The third shows the change and, because nobody confirmed it, sends nothing. Add `--confirm` to send it.
+
+To show the price now as well as the new one, see [Show what a change will do](confirming-changes.md).
 
 Package it for a server, and start it here with Docker:
 

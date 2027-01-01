@@ -6,7 +6,7 @@ import { SIGNED_IN, type CompiledAction, type Grant, type JsonSchema, type Peopl
 import { systemDefinition } from "./access.ts";
 import { ProjectError } from "./errors.ts";
 import { modelApiKeyEnv } from "./formats.ts";
-import { compileAssistant, loadProject, type Project } from "./project.ts";
+import { compileAssistant, loadProject, previewLookups, type Project } from "./project.ts";
 
 export interface Finding {
   level: "error" | "warning";
@@ -255,6 +255,17 @@ function checkGrant(
       hint: "Add the action to an assistant's actions, or remove the grant.",
     });
     return;
+  }
+
+  // Whoever confirms a change must be able to see what it changes, or they can never be asked.
+  for (const lookup of grant.mode === "direct" ? [] : previewLookups(action)) {
+    if (person.grants.some((other) => other.action === lookup)) continue;
+    findings.push({
+      level: "error",
+      where,
+      message: `${person.id} may change ${grant.action}, but not read ${lookup}, which shows what would change. So they can never confirm it.`,
+      hint: `Grant ${lookup} for the same scopes. The assistant cannot use it unless its actions list it.`,
+    });
   }
 
   // The same rule the guard applies at run time: ask decide() about this grant alone, with a sample input.
