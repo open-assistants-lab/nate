@@ -63,7 +63,7 @@ export async function buildPreview(action: CompiledAction, preview: CompiledPrev
   const covered = new Set(preview.changes.flatMap((change) => change.after ?? []));
   const text = [
     headline(action),
-    ...(title.length === 0 ? [] : [title.map((value) => (typeof value === "string" && value.includes(": ") ? JSON.stringify(visible(value)) : list([value].filter((item) => item !== null && item !== "")).text)).join(", ")]),
+    ...(title.length === 0 ? [] : [title.map((value) => (typeof value === "string" && value.includes(": ") ? JSON.stringify(visible(value)) : list(Array.isArray(value) ? value : [value].filter((item) => item !== null && item !== "")).text)).join(", ")]),
     ...lines,
     ...describeChange(action, input, covered),
   ].join("\n");

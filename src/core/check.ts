@@ -262,7 +262,16 @@ function checkGrant(
     const reads = person.grants.filter((other) => other.action === lookup);
     if (reads.length > 0) {
       const missing = missingScopes(action, compiled.get(lookup), grant, reads);
-      if (missing.length > 0) {
+      const everywhere = action.scopeParam === undefined || grant.scopes === "*";
+      const limited = compiled.get(lookup)?.scopeParam !== undefined && !reads.some((read) => read.scopes === "*");
+      if (everywhere && limited) {
+        findings.push({
+          level: "warning",
+          where,
+          message: `${person.id} may change ${grant.action} everywhere, but read ${lookup} only for ${reads.flatMap((read) => read.scopes).join(", ")}. So they can confirm it only there.`,
+          hint: `Grant ${lookup} for '*' too, or limit the change to the same scopes.`,
+        });
+      } else if (missing.length > 0) {
         findings.push({
           level: "error",
           where,
@@ -308,7 +317,7 @@ function missingScopes(action: CompiledAction, lookup: CompiledAction | undefine
   const mappings = [...(preview.lookup === lookup.id ? [preview.with] : []), ...preview.changes.flatMap((change) => (change.names?.lookup === lookup.id ? [change.names.with] : []))];
   if (!mappings.some((mapping) => mapping[lookup.scopeParam!] === scopeParam) || reads.some((read) => read.scopes === "*")) return [];
   const readable = new Set(reads.flatMap((read) => read.scopes));
-  return grant.scopes === "*" ? ["every scope"] : grant.scopes.filter((scope) => !readable.has(scope));
+  return grant.scopes === "*" ? [] : grant.scopes.filter((scope) => !readable.has(scope));
 }
 
 /** Required inputs filled with plausible values, and the scope input set to `scope` when given. */

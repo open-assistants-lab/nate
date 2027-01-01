@@ -11,7 +11,8 @@ Versions of the Nate toolkit. `nate release` numbers a business project, which i
 
 **Behaves differently:**
 
-- A confirmation now also quotes a value that contains a quote mark or an arrow.
+- A confirmation now also quotes a value that contains a quote mark or an arrow, or that looks like Nate's own "(none)" or "(no change)".
+- If you go back to 0.1.0, `nate ask --json` and `nate test` there count changes that were only asked about, and the lookups, as used.
 - The assistant gives the reason when Nate refuses to ask, instead of saying the person chose not to.
 - Otherwise a change without a `preview` works as before, and projects made with 0.1.0 need no edits.
 

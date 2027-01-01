@@ -58,6 +58,9 @@ test("nate check says who could never confirm, and then is satisfied", async () 
   await edit("people.yaml", "action: shop.get_price, scopes: [north]", "action: shop.get_price, scopes: [harbour]");
   assert.match(JSON.stringify((await checkProject(root, {})).findings), /maria may change shop\.set_price for north, but not read shop\.get_price there/);
   await edit("people.yaml", "action: shop.get_price, scopes: [harbour]", "action: shop.get_price, scopes: [north]");
+  await edit("people.yaml", "action: shop.set_price, scopes: [north]", 'action: shop.set_price, scopes: "*"');
+  assert.match(JSON.stringify((await checkProject(root, {})).findings), /maria may change shop\.set_price everywhere, but read shop\.get_price only for north/);
+  await edit("people.yaml", 'action: shop.set_price, scopes: "*" ', "action: shop.set_price, scopes: [north] ");
   await start();
 });
 

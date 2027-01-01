@@ -123,6 +123,11 @@ test("a record's name cannot pass for a value", async () => {
   assert.equal((await shown("shop.set_price", { itemId: "sour", price: 9 })).split("\n")[1], '"Price: 1"');
 });
 
+test("a record named by a list reads as one", async () => {
+  records["/prices/sour"] = { itemName: ["Rye", "Small, sliced"], price: 8 };
+  assert.equal((await shown("shop.set_price", { itemId: "sour", price: 9 })).split("\n")[1], 'Rye, "Small, sliced"');
+});
+
 test("a value that stays the same says so", async () => {
   assert.match(await shown("shop.set_price", { itemId: "sour", price: 8 }), /^Price: 8 \(no change\)$/m);
 });
