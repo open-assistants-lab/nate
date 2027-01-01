@@ -2,6 +2,8 @@
 
 **31 December 2026 UTC · Review and development handoff · Code baseline `fc7806c` on `feat/fde-first`.** The owner supports the priorities. The scope and acceptance examples below are proposals for review, not evidence of completed work. Review before implementation; this brief by itself does not authorise development or deployment.
 
+**Owner decision, 1 January 2027: waiting, not next.** Code works out reporting facts only if real use shows the model gets them wrong. See the [agreed order](roadmap.md#releases).
+
 **2027-01-01 update:** The baseline above is historical. Start from the current checkout; `949b06f` includes later access and recovery work. See [private 0.1.0 readiness](0.1.0-release-readiness.md) for the proposed packaging scope. This report experiment still needs evidence; its full scope is not a prerequisite for starting version control of the toolkit.
 
 ## The decision for the reviewer

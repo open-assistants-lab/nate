@@ -1,0 +1,8 @@
+name: Stock checker
+purpose: Tell shop managers what was counted
+actions:
+  - shop.list_counts
+  - shop.set_price
+port: 4100
+channels:
+  web: true

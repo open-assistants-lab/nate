@@ -5,6 +5,7 @@ import { defaultEveAuth, eveChannel } from "eve/channels/eve";
 import { defaultTelegramAuth, telegramChannel } from "eve/channels/telegram";
 import type { SessionAuthContext } from "eve/context";
 import { defineTool } from "eve/tools";
+import type { ApprovalResponsePolicy } from "eve/tools/approval";
 import { generateText, type LanguageModel } from "ai";
 import {
   ReceiptLog, accessFingerprint, createGuard, loadPeople, verifyWebToken,
@@ -107,6 +108,25 @@ export function describeChange(action: CompiledAction, input: unknown): string {
   return [`${action.description} (${action.id})`, ...lines].join("\n");
 }
 
+/** Marks a turn that came from words in the chat. A button press never passes through onMessage, so it has no mark. */
+const TYPED = "nateTyped";
+
+/**
+ * Only the person who asked can answer, and only a button can say yes: Eve would otherwise take the typed word
+ * "approve" as the button. Typing "deny" is allowed, because stopping is always safe.
+ */
+export const onlyTheirPress: ApprovalResponsePolicy = ({ request, response }) => {
+  const asked = request.principal;
+  const answers = response.principal;
+  const same = asked !== null && asked.principalId === answers.principalId && asked.principalType === answers.principalType
+    && asked.authenticator === answers.authenticator && asked.issuer === answers.issuer;
+  if (!same) return { status: "rejected", reason: "Only the person who asked can answer this." };
+  if (response.decision === "approve" && answers.attributes[TYPED] !== undefined) {
+    return { status: "rejected", reason: "Press the button to confirm. Typing it does not count." };
+  }
+  return { status: "allowed" };
+};
+
 export function nateTool(config: CompiledAssistant, actionId: string) {
   const action = config.actions.find((a) => a.id === actionId);
   if (action === undefined) throw new Error(`Unknown action ${actionId}`);
@@ -119,6 +139,7 @@ export function nateTool(config: CompiledAssistant, actionId: string) {
       additionalProperties: false,
     },
     approval: {
+      response: onlyTheirPress,
       prompt: ({ input }) => describeChange(action, input),
       request: async ({ session, toolInput }) => {
         const who = await currentPerson(session.auth.current);
@@ -192,7 +213,7 @@ export function nateWebChannel(config: CompiledAssistant) {
       const caller = defaultEveAuth(ctx);
       const person = personFor(await people(), String(caller?.attributes.natePerson));
       if (person === undefined) throw new HttpError(403, { code: "forbidden", message: ACCESS_CHANGED });
-      return { auth: caller, clientContext: [turnContext(config, person), ...pageContext(ctx.eve.clientContext)] };
+      return { auth: caller === null ? null : { ...caller, attributes: { ...caller.attributes, [TYPED]: "1" } }, clientContext: [turnContext(config, person), ...pageContext(ctx.eve.clientContext)] };
     },
   });
 }
@@ -216,7 +237,7 @@ export function nateTelegramChannel(config: CompiledAssistant, botUsername: stri
       }
       const auth = defaultTelegramAuth(message);
       if (auth === null) return null;
-      return { auth: { ...auth, attributes: { ...auth.attributes, ...identity(person) } }, context: [turnContext(config, person)] };
+      return { auth: { ...auth, attributes: { ...auth.attributes, ...identity(person), [TYPED]: "1" } }, context: [turnContext(config, person)] };
     },
     async sessionKey({ defaultKey, message }) {
       const person = await find(message.from?.id);

@@ -36,7 +36,7 @@ The scenario IDs refer to [reference scenarios](reference-scenarios.md). A requi
 
 ## Product scope and sequence
 
-R9 and R10 cover building and administering specialists. [Customising Nate itself](roadmap.md#customising-nate) is a separate planned engineering workflow. An operator requesting a change gets no implicit repository, credential or activation rights.
+R9 and R10 cover building and administering assistants, which is the only thing [building](roadmap.md#building-always-means-building-an-assistant) means here. Asking for a change gives nobody repository, credential or activation rights.
 
 - **First proof:** S1 with a simulated host and S5's file variant. Use one reporting rule and two sources. Show that an operator can change the rule, compare outputs and roll back without altering source permissions. This pairing tests reuse earlier than a second application integration.
 - **Controlled operations:** demonstrate S2 and S3 with simulated writes and interrupted runs; demonstrate S4 with a human completing the restricted step. A passing simulation is not evidence of vendor compatibility.

@@ -127,14 +127,15 @@ describe("buildPackage", () => {
     }
   });
 
-  it("uses npm ci only when a lock file was written, and says so when it was not", async (t) => {
+  it("installs every app from the lock that came with this version of Nate", async (t) => {
     const root = await twoAssistantProject(t);
     const { dir, warnings } = await buildPackage(root);
+    assert.deepEqual(warnings, []);
     for (const assistant of ["airport_checker", "stock_checker"]) {
-      const dockerfile = await readFile(join(dir, "apps", assistant, "Dockerfile"), "utf8");
-      const locked = (await filesUnder(join(dir, "apps", assistant))).includes("package-lock.json");
-      assert.equal(/npm ci/.test(dockerfile), locked, assistant);
-      assert.equal(warnings.some((w) => w.includes(assistant)), !locked, assistant);
+      const app = join(dir, "apps", assistant);
+      assert.match(await readFile(join(app, "Dockerfile"), "utf8"), /COPY package\.json package-lock\.json \.\/\nRUN npm ci\n/);
+      const lock = JSON.parse(await readFile(join(app, "package-lock.json"), "utf8"));
+      assert.equal(lock.packages[""].name, JSON.parse(await readFile(join(app, "package.json"), "utf8")).name);
     }
   });
 });

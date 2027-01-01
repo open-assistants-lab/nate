@@ -109,6 +109,12 @@ Keep the pending `interactionId`s on the server with the conversation. Do not ac
 
 The raw routes are `POST /eve/v1/session` (create, with `message`), `POST /eve/v1/session/<id>` (a follow-up with `message`, or `answers`) and `GET /eve/v1/session/<id>/stream` (events as NDJSON). Prefer `eve/client`, which reads the reply and the pending confirmations for you.
 
+## A finished tool call is not always a success
+
+Nate returns `{ status, ... }` from every action: `ok`, `denied`, `failed` or `unknown`. All four arrive as a *completed* call, so read `output.status` before showing a tick. Show `denied` and `failed` as not done, and `unknown` as "needs checking".
+
+Only the button confirms a change: send the answer with the interaction's id and `optionId`. The word "approve" typed in the chat does not count, and the question may stay open after it, so keep the button on the page.
+
 ## 5. When the assistant refuses: 401, 404, 409
 
 Each of these means the conversation cannot go on. Tell the person their access changed or they signed out, and that they should start a new conversation. Clear the stored state for that conversation.
@@ -126,7 +132,7 @@ The errors from `eve/client` carry the same statuses: `ClientError` has `status`
 
 ## 6. The example
 
-`examples/website/server.ts` is one file with no framework and no new dependency. It serves a plain page with a chat box and Confirm / Cancel buttons. It mints and keeps the token on the server, and shows only the assistant's text.
+`examples/website/server.ts` is one file with no framework and no new dependency. From an installed package, copy it out first: Node does not run TypeScript inside `node_modules`. It serves a plain page with a chat box and Confirm / Cancel buttons. It mints and keeps the token on the server, and shows only the assistant's text.
 
 ```sh
 ASSISTANT_URL=http://127.0.0.1:4100 ASSISTANT=stock_checker NATE_WEB_SECRET=... PEOPLE_FILE=../../people.yaml PORT=8080 node examples/website/server.ts

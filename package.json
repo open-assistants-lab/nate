@@ -1,19 +1,31 @@
 {
   "name": "@open-assistants-lab/nate",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "description": "Deploy AI assistants for a business, from the coding agent you already use.",
   "license": "MIT",
   "type": "module",
-  "engines": { "node": ">=24" },
-  "bin": { "nate": "dist/cli/main.js" },
-  "files": ["dist", "skills"],
+  "engines": {
+    "node": ">=24"
+  },
+  "bin": {
+    "nate": "dist/cli/main.js"
+  },
+  "files": [
+    "dist",
+    "skills",
+    "docs/guides",
+    "examples",
+    "CHANGELOG.md"
+  ],
   "scripts": {
-    "build": "rm -rf dist && tsc -p tsconfig.build.json && chmod +x dist/cli/main.js",
+    "build": "rm -rf dist && tsc -p tsconfig.build.json && cp src/eve/app-lock.json dist/eve/ && chmod +x dist/cli/main.js",
     "typecheck": "tsc --noEmit",
     "test": "node --test 'test/unit/**/*.test.ts'",
     "test:e2e": "npm run build && node --test --test-concurrency=1 'test/e2e/**/*.test.ts'",
-    "check": "npm run typecheck && npm test && npm run test:e2e"
+    "check": "npm run typecheck && npm test && npm run test:e2e",
+    "lock:app": "node scripts/app-lock.ts",
+    "check:package": "bash scripts/check-package.sh"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.0",
@@ -24,5 +36,8 @@
     "yaml": "^2.8.0",
     "zod": "4.6.7"
   },
-  "devDependencies": { "@types/node": "26.x", "typescript": "7.1.2" }
+  "devDependencies": {
+    "@types/node": "26.x",
+    "typescript": "7.1.2"
+  }
 }

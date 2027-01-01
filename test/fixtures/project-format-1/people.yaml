@@ -1,0 +1,5 @@
+people:
+  maria:
+    name: Maria
+    grants:
+      - { action: shop.list_counts, scopes: [ north ] }

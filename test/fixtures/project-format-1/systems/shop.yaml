@@ -1,0 +1,41 @@
+spec: shop.openapi.json
+baseUrl: http://127.0.0.1:4010
+auth:
+  type: bearer
+  env: SHOP_TOKEN
+actions:
+  list_counts:
+    operation: listCounts
+    effect: read
+    description: Latest stock counts submitted by each site
+    inputs:
+      - siteId
+      - day
+    scopeParam: siteId
+    response:
+      items: items
+      fields:
+        - siteId
+        - siteName
+        - item
+        - count
+        - submittedAt
+        - cost
+      scopeField: siteId
+  set_price:
+    operation: setPrice
+    effect: write
+    description: Change the selling price of an item at one site
+    inputs:
+      - siteId
+      - itemId
+      - price
+      - cost
+    scopeParam: siteId
+    response:
+      fields:
+        - siteId
+        - itemId
+        - price
+        - cost
+      scopeField: siteId

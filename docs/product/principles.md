@@ -1,7 +1,6 @@
 # Product principles
 
-- Keep [product customisation](roadmap.md#customising-nate) portable. Prefer Etti, but never require it. Hand engineering to a coding agent rather than building one into Nate. A request to change the software is not authority to activate it.
-
+- Building means building an assistant, through the coding agent a person already uses. Nate has no build mode or coding agent of its own. A request to change something is not permission to switch it on.
 - Start small. Measure idle memory, startup time, recovery and cost per verified outcome before adding infrastructure.
 - Keep self-hosting viable without a managed Nate account. Allow the business to choose its infrastructure, channels, integrations and identity source.
 - Start with Eve. Keep the agent's business rules and tests independent of runtime internals. Expose capability gaps instead of quietly changing behaviour.

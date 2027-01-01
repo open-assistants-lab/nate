@@ -1,0 +1,7 @@
+nate: 1
+id: harbour-bakery-000001
+business: Harbour Bakery
+timezone: Australia/Sydney
+model:
+  provider: mock
+  name: mock

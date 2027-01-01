@@ -1,0 +1,31 @@
+# Changelog
+
+Versions of the Nate toolkit. `nate release` numbers a business project, which is a different thing. Anything that changes what people are asked, what is sent or what is recorded is listed under **Behaves differently**.
+
+## 0.1.0 — not yet released
+
+The first numbered version, for private use by developers. Not published anywhere.
+
+### What it does
+
+- Connects a business system from its API description, with named reads and changes.
+- Limits what each person sees and may change, by scope and field, and checks again on every call.
+- Lets everyone a business's own app signs in use an assistant, when that app's systems check each person themselves.
+- Asks the person to confirm each change, sends it once, and holds an uncertain one until a person has looked.
+- Runs small tools written by the engineer, with every business call checked.
+- Tests, releases, rolls back and packages assistants for Docker, for a website or Telegram.
+
+### Behaves differently from builds made before this version
+
+- **Only the button confirms a change.** Typing "approve" in the chat used to confirm it. It no longer does. Typing "deny" still cancels.
+- Every app is built from a list of dependencies fixed with this version. `nate deploy` no longer asks the npm registry which versions to use.
+- The package in `.nate/deploy` holds `build.json`: the Nate version, runtime, release and revisions it was made from. `nate deploy` warns when the last package was made with another version.
+- A project in an unknown format is refused with the version to use.
+
+### Known limits
+
+- Confirmations show the values that will be sent, not names or what the record holds now. Planned for 0.2.0.
+- Systems must have an API description and a fixed login. Signing in with OAuth, and MCP servers, are planned for 0.3.0.
+- `receipts.jsonl` is never trimmed, and is read in full for each change.
+- The base image and its operating system packages are not fixed by digest.
+- Not tried against a real business system, real Telegram or a Linux server by anyone outside the project.

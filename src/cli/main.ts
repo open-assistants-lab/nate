@@ -5,12 +5,17 @@ import { commandHelp, COMMON_OPTIONS, topHelp } from "./help.ts";
 import { processIo, type CliIo } from "./io.ts";
 import { emitOutcome, reportError } from "./output.ts";
 import { commands } from "./commands/index.ts";
+import { VERSION } from "../version.ts";
 
 /** Runs one `nate` command. Returns the exit code. Never prints a stack trace unless NATE_DEBUG=1. */
 export async function run(argv: readonly string[], io: CliIo = processIo()): Promise<number> {
   const [name, ...rest] = argv;
   if (name === undefined || name === "--help" || name === "-h") {
     io.stdout.write(topHelp(commands));
+    return 0;
+  }
+  if (name === "--version" || name === "-v") {
+    io.stdout.write(rest.includes("--json") ? `${JSON.stringify({ ok: true, version: VERSION, projectFormat: 1 })}\n` : `${VERSION}\n`);
     return 0;
   }
   const json = rest.includes("--json");

@@ -1,22 +1,19 @@
-import { execFile } from "node:child_process";
-import { mkdir, readFile, readdir, rm, stat, unlink } from "node:fs/promises";
+import { mkdir, readFile, readdir, rm, stat } from "node:fs/promises";
 import { join, relative, resolve, sep } from "node:path";
-import { promisify } from "node:util";
 import { ProjectError } from "../core/errors.ts";
 import { writeFileAtomic } from "../core/files.ts";
 import { loadProject, type Project } from "../core/project.ts";
 import { FIRST_PORT, newProjectId } from "../core/scaffold.ts";
 import { modelApiKeyEnv } from "../core/formats.ts";
+import { APP_DEPENDENCIES } from "../eve/app-dependencies.ts";
 import { generateEveApp } from "../eve/generate.ts";
+import { VERSION } from "../version.ts";
 import { parsePeople, type CompiledAssistant } from "../runtime/index.ts";
 import { composeText, type ComposeService, type EnvBinding } from "./compose.ts";
 import { dockerfileText, envExampleText, readmeText } from "./package-files.ts";
 import { currentRelease, releaseProjectDir, verifyRelease } from "./releases.ts";
 
-const execFileAsync = promisify(execFile);
-
 export const DEFAULT_PACKAGE_DIR = join(".nate", "deploy");
-const LOCK_TIMEOUT_MS = 180_000;
 
 export interface PackageService {
   assistant: string;
@@ -31,7 +28,7 @@ export interface BuiltPackage {
   services: PackageService[];
   /** Host variable names the server needs. Names only: values are never written. */
   requiredEnv: string[];
-  /** Problems that do not stop the build, such as a missing package-lock.json. */
+  /** Things to know that do not stop the build. */
   warnings: string[];
 }
 
@@ -69,10 +66,14 @@ export async function buildPackage(root: string, outDir?: string): Promise<Built
   }
   const composeProject = composeProjectName(project);
 
+  const warnings: string[] = [];
+  const last = await readBuild(dir);
+  if (last !== undefined && last.nate !== VERSION) {
+    warnings.push(`The last package here was made with Nate ${last.nate ?? "before 0.1.0"}, and this one with ${VERSION}. Read CHANGELOG.md for what behaves differently, and run nate test.`);
+  }
   // A running container has access/ mounted. Replacing the folder would cut it off from every later change.
   await mkdir(join(dir, "access"), { recursive: true });
   for (const name of await readdir(dir)) if (name !== "access") await rm(join(dir, name), { recursive: true, force: true });
-  const warnings: string[] = [];
   const telegramCount = ids.filter((id) => project.assistants[id]!.file.channels.telegram !== undefined).length;
   const services = planServices(project);
   const composeServices: ComposeService[] = [];
@@ -80,8 +81,7 @@ export async function buildPackage(root: string, outDir?: string): Promise<Built
   for (const service of services) {
     const appDir = join(dir, "apps", service.assistant);
     const config = await generateEveApp(project, service.assistant, appDir, { admin: true });
-    const locked = await writePackageLock(appDir, service.assistant, warnings);
-    await writeFileAtomic(join(appDir, "Dockerfile"), dockerfileText(locked));
+    await writeFileAtomic(join(appDir, "Dockerfile"), dockerfileText());
     composeServices.push({
       ...service,
       env: assistantEnv(project, service.assistant, config, telegramCount > 1),
@@ -99,7 +99,25 @@ export async function buildPackage(root: string, outDir?: string): Promise<Built
     requiredEnv,
     envFile: join(relative(dir, projectRoot), ".env"),
   }));
+  const build: BuildRecord = { nate: VERSION, eve: APP_DEPENDENCIES.eve, release: release.number, digest: release.digest, assistants: release.assistants };
+  await writeFileAtomic(join(dir, "build.json"), `${JSON.stringify(build, null, 2)}\n`);
   return { dir, project: composeProject, services, requiredEnv, warnings };
+}
+
+/** What a package was made from. Says nothing about the operating system packages in the base image. */
+export interface BuildRecord {
+  nate?: string;
+  eve: string;
+  release: number;
+  digest: string;
+  assistants: Record<string, string>;
+}
+
+/** The record of the package in `dir`. A package from before records were kept has an empty version. */
+export async function readBuild(dir: string): Promise<Partial<BuildRecord> | undefined> {
+  const text = await readFile(join(dir, "build.json"), "utf8").catch(() => undefined);
+  if (text !== undefined) return JSON.parse(text) as BuildRecord;
+  return (await stat(join(dir, "compose.yaml")).catch(() => undefined)) === undefined ? undefined : {};
 }
 
 /** Each assistant's own port. One without a port gets the next free one. Status and the package both use this plan. */
@@ -182,22 +200,6 @@ function assistantEnv(project: Project, assistant: string, config: CompiledAssis
     add("TELEGRAM_WEBHOOK_SECRET_TOKEN", `${prefix}TELEGRAM_WEBHOOK_SECRET_TOKEN`);
   }
   return [...bindings.values()];
-}
-
-/**
- * Writes package-lock.json for one app, so its image can use npm ci. A failure leaves no lock and
- * a warning: the image then uses npm install, which is less reproducible.
- */
-async function writePackageLock(appDir: string, assistant: string, warnings: string[]): Promise<boolean> {
-  try {
-    await execFileAsync("npm", ["install", "--package-lock-only", "--ignore-scripts"], { cwd: appDir, timeout: LOCK_TIMEOUT_MS });
-    await stat(join(appDir, "package-lock.json"));
-    return true;
-  } catch {
-    await unlink(join(appDir, "package-lock.json")).catch(() => undefined);
-    warnings.push(`npm could not write package-lock.json for ${assistant}, so its image will run npm install instead of npm ci. Run "npm install --package-lock-only --ignore-scripts" in ${appDir} to see why.`);
-    return false;
-  }
 }
 
 /** Inside a container, 127.0.0.1 is the container. The server itself is host.docker.internal. */

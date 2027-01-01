@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { isAbsolute, normalize } from "node:path";
 import YAML from "yaml";
 import { z } from "zod";
+import { VERSION } from "../version.ts";
 import { ProjectError } from "./errors.ts";
 
 /** Ids name systems, assistants and actions. They become tool and folder names. */
@@ -65,7 +66,7 @@ const ModelSchema = z.strictObject({
 const ProjectIdSchema = z.string().regex(/^[a-z0-9][a-z0-9-]{2,40}$/, "id must be 3 to 41 lower-case letters, digits or hyphens, such as harbour-bakery-a1b2c3");
 
 export const NateFileSchema = z.strictObject({
-  nate: z.literal(1),
+  nate: z.literal(1, `this version of Nate (${VERSION}) reads project format 1. Use the version of Nate this project was made with, or a newer one`),
   id: ProjectIdSchema.optional(),
   business: NonEmpty,
   timezone: TimezoneSchema,

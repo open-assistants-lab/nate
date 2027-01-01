@@ -21,6 +21,6 @@ These are examples, not supported integrations. Neither Etti nor Ade is required
 
 An engineer can define an action without modelling the whole organisation. Shared business objects, properties and relationships are optional when multiple actions need them. Relationships describe facts; business policies decide what those facts permit. See the [Palantir study](../research/2026-12-30-palantir-ontology-and-agents.md).
 
-**Owner direction, 2027-01-01:** [Customising Nate itself](../product/roadmap.md#customising-nate) is separate from authoring a specialist. Plan a portable builder skill first and an optional handoff to Etti Build Mode later. Etti as a coding agent is independent of the runtime a specialist uses.
+**Owner decision, 1 January 2027:** for Nate, [building always means building an assistant](../product/roadmap.md#building-always-means-building-an-assistant). No `build-nate` skill and no build mode inside Nate. This replaces the same day's plan for a skill to modify Nate itself.
 
 **Proposals to validate:** the agent-facing interfaces, the need for a structured editor, SDK coverage, first deployment profiles, evaluation criteria and [release milestones](../product/roadmap.md). No runtime, infrastructure, customer migration or public release is approved by this record.

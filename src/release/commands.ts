@@ -7,7 +7,8 @@ import { SIGNED_IN, loadPeople, type People } from "../runtime/index.ts";
 import { readProjectEnv } from "../server/local.ts";
 import { runDocker } from "./docker.ts";
 import { serviceHealth, type ServiceHealth } from "./health.ts";
-import { buildPackage, DEFAULT_PACKAGE_DIR, planServices, syncAccess, type BuiltPackage, type PackageService } from "./package.ts";
+import { VERSION } from "../version.ts";
+import { buildPackage, readBuild, DEFAULT_PACKAGE_DIR, planServices, syncAccess, type BuiltPackage, type PackageService } from "./package.ts";
 import { createRelease, releaseForDeploy, currentRelease, listReleases, releaseProjectDir, rollback, type Release } from "./releases.ts";
 
 export interface CommandContext {
@@ -300,12 +301,14 @@ export const releaseCommands: Record<string, ReleaseCommand> = {
       const release = (await currentRelease(ctx.root)) ?? null;
       const planned = release === null ? [] : planServices(await loadProject(releaseProjectDir(ctx.root, release.number), { requirePeople: false }));
       const services = await checkServices(ctx.root, planned);
+      const build = await readBuild(packageDir(ctx.root));
       const lines = [
         release === null ? "No release yet. Run nate release." : `Current: ${releaseLine(release)}, made ${release.at}.`,
+        ...(build === undefined ? [] : [`Packaged with Nate ${build.nate ?? "(before 0.1.0)"}. This is Nate ${VERSION}.`]),
         ...services.map((s) => `  ${s.assistant}  127.0.0.1:${s.port}  ${s.health}`),
         ...services.filter((s) => s.health === "not ours").map((s) => `Warning: 127.0.0.1:${s.port} answers, but not as ${s.assistant}. ${changePortHint(s.assistant)}`),
       ];
-      return { text: lines.join("\n"), data: { release, services } };
+      return { text: lines.join("\n"), data: { release, services, nate: VERSION, packagedWith: build?.nate ?? null } };
     }),
   },
 };

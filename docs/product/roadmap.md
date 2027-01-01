@@ -1,20 +1,24 @@
 # Roadmap — proposed outcomes
 
-**31 December 2026 update:** The [early trials](../research/2026-12-30-first-build-trial.md) exercised the coding-agent path but did not establish reporting correctness or human handover. The [next milestone](next-development.md) prioritises deterministic facts, validation and evidence on S1. Follow with explicit effects and verification, then the same report from a file, constrained adapters and independent approval. Do not interpret a supported command as a passed scenario.
+The agreed order is under [Releases](#releases). The [early trials](../research/2026-12-30-first-build-trial.md) did not establish that an outside person can use Nate. The [reporting experiment](next-development.md) is waiting, not next. A supported command is not a passed scenario.
 
 No release dates are committed. Each stage should demonstrate a user outcome before the next expands scope.
 
-## Customising Nate
+## Building always means building an assistant
 
-**2027-01-01 direction, not shipped.** The [existing skill](../../skills/nate/SKILL.md) helps an engineer configure a specialist. Changing the stock report’s deadline belongs there. Changing how Nate validates every project is work on Nate itself.
+**Owner decision, 1 January 2027.** Nate has no build mode, chat or `build-nate` skill of its own. An engineer's coding agent, such as Etti in Build Mode, Claude Code or Codex, uses the [Nate skill](../../skills/nate/SKILL.md) and commands to build and change assistants. Unusual jobs use the [engineer's own tools](../guides/own-tools.md). Nate's own source is changed like any open-source project, following `AGENTS.md` and `CONTRIBUTING.md`. Being allowed to change an assistant gives nobody the right to change Nate, business access or a deployment.
 
-For that second job, plan a portable builder skill covering installation, settings, extensions, source edits, tests, preview and recovery. Use **Build Mode** for the planned handoff to Etti or another coding agent using the proposed `build-nate` skill. Confirm the target and workspace, show a tested candidate, require separate activation approval and preserve local work through upgrades. Surface conflicts rather than discarding changes. Test recovery independently of the candidate. No additional coding runtime or Etti dependency is required.
+## Releases
 
-A skill describes the procedure, not the caller’s rights. Developers do not inherit business access; using a specialist does not grant source, credential or release access. A rollback cannot undo a business transaction.
+**Order agreed by the owner, 1 January 2027.** One order replaces the separate ones in other documents. No dates.
 
-## Private developer release first
+| Version | Outcome |
+|---|---|
+| 0.1.0 | A numbered private package that installs and works on a clean machine, and only a button confirms a change. [Readiness](0.1.0-release-readiness.md) |
+| 0.2.0 | A person confirms one change they can understand. [Requirements](confirmed-changes.md) |
+| 0.3.0 | Connect more systems without changing Nate: standard sign-in first, then MCP servers |
 
-**Proposed 2027-01-01:** [0.1.0 readiness and release plan](0.1.0-release-readiness.md). Version the toolkit independently of format `nate: 1`, the Eve runtime and each specialist snapshot. A private package installed and checked on a clean fixture is the first release target. The longer delivery milestones below are not prerequisites for numbering it.
+Reporting rules computed in code wait until real use shows the model needs them. Each version is tested on made-up systems that differ from one another.
 
 ## Specialist delivery milestones
 
