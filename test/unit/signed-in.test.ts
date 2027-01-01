@@ -146,3 +146,12 @@ test("an explanation is kept from someone limited to a scope, because it may nam
 test("nobody can be listed under the name that stands for everyone", () => {
   assert.throws(() => parsePeople("people:\n  signed-in: { name: X }\n"), /signed-in/);
 });
+
+test("a tool that made a change and then passes on a refusal is half done, not failed", async (t) => {
+  const s = await setup(t, { "own.peek": async (_input, ctx) => { await ctx.call("hub.save", {}); return ctx.call("hub.send", {}); } });
+  const first = await s.run("hub:u7", "own.peek") as { status: string; reason: string };
+  assert.equal(first.status, "unknown");
+  assert.match(first.reason, /half done/);
+  assert.equal((await s.run("hub:u7", "own.peek")).status, "denied");
+  assert.equal(s.seen.length, 1);
+});

@@ -10,7 +10,8 @@ const ACCESS_UNREADABLE = "Access rules could not be read.";
 /** Only said when the reply's `response.success` field confirmed the change. */
 const WITHHELD = "The change was accepted. Its details were withheld.";
 const ANSWERED_WITHHELD = "The business system answered without an error. Its details were withheld.";
-const ALREADY_MADE = "This change was already made.";
+/** No stronger than the first answer: that may have been an answer without an error, not a confirmation. */
+const ALREADY_MADE = "This change was already sent, and the business system answered without an error. It was not sent again.";
 
 type Allowed = Extract<Decision, { decision: "allow" | "confirm" }>;
 
@@ -196,6 +197,8 @@ export function createGuard(opts: GuardOptions): Guard {
       });
       const passed = passedOn(data);
       if (passed === undefined) return { outcome: "ok", result: { status: "ok", data } };
+      // An earlier step went through, so trying the whole job again would repeat it.
+      if (changed && passed.status !== "unknown") return unknownResult(`${action.id} made a change and then could not finish, so the job may be half done. ${passed.reason}`, id);
       return passed.status === "unknown" ? unknownResult(passed.reason, id) : { outcome: "failed", result: passed, reason: "The tool passed on a refusal or a failure." };
     } catch (error) {
       // The message can hold business data or a secret. It goes to the server log, never to the model.

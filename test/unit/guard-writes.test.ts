@@ -190,7 +190,7 @@ describe("guard: replay and restarts", () => {
     assert.equal((await h.guard.run(writeCall({ call: "c1" }))).status, "ok");
     const restarted = h.restart();
     const replay = await restarted.run(writeCall({ call: "c1" }));
-    assert.deepEqual(replay, { status: "ok", data: { note: "This change was already made." } });
+    assert.deepEqual(replay, { status: "ok", data: { note: "This change was already sent, and the business system answered without an error. It was not sent again." } });
     assert.equal(h.server.requests.length, 1);
   });
 

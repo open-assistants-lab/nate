@@ -11,7 +11,9 @@ export default {
   async run({ siteId }, ctx) {
     const jobs = await ctx.call("shop.list_jobs", { siteId });
     if (jobs.status !== "ok") return jobs;
-    return jobs.data.items.sort((a, b) => a.reportedAt.localeCompare(b.reportedAt))[0] ?? { none: true };
+    const [oldest] = jobs.data.items.sort((a, b) => a.reportedAt.localeCompare(b.reportedAt));
+    // Part of a list cannot show which job is oldest, so say what it was worked out from.
+    return { oldest, coverage: jobs.data.coverage };
   },
 };
 ```
@@ -35,6 +37,6 @@ nate allow maria shop.list_jobs --scope north
 - `ctx.person`: `id`, `name` and `ids`.
 - `ctx.askModel({ prompt, file, maxOutputTokens })`: one separate question to the assistant's model, such as reading a photo.
 
-**This is your code, running on the server with the assistant's secrets.** Nate checks who may use the tool and every `ctx.call`. It does not check what else the code does. Reach the business only through `ctx.call`, return only what the person may see, and review it like any other server code. An error's message goes to the server log, not to the model. If your code makes a change and then throws, the run is `unknown` and is not repeated until someone resolves it. Return a refused or failed `ctx.call` result as it is, and the model sees it as one.
+**This is your code, running on the server with the assistant's secrets.** Nate checks who may use the tool and every `ctx.call`. It does not check what else the code does. Reach the business only through `ctx.call`, return only what the person may see, and review it like any other server code. An error's message goes to the server log, not to the model. If your code makes a change and then throws, or returns a refused or failed result, the run is `unknown` and is not repeated until someone resolves it. Return a refused or failed `ctx.call` result as it is, and the model sees it as one.
 
 Files in the folder can import each other, node built-ins, `zod` and `yaml`. Changing any of them makes a new revision of the assistant.
