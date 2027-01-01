@@ -33,6 +33,15 @@ export interface ConnectResult {
   added: { action: string; effect: "read" | "write" }[];
   skipped: { operation: string; reason: string }[];
   warnings: string[];
+  /** Previews the API could support. Never written for the engineer: they decide what staff should see. */
+  suggestions: PreviewSuggestion[];
+}
+
+export interface PreviewSuggestion {
+  action: string;
+  /** Settings to copy into the system file. */
+  yaml: string;
+  note: string;
 }
 
 /** Imports an API description as a system. Reads are added by default; writes only when named. Never overwrites. */
@@ -141,6 +150,11 @@ export async function connectSystem(root: string, opts: ConnectOptions): Promise
     warnings.push(`scopeParam "${opts.scopeParam}" is not an input of any connected action, so no action is scoped by it.`);
   }
 
+  const suggestions = operations.flatMap((operation) => {
+    const id = Object.keys(actions).find((name) => actions[name]!.operation === operation.key && actions[name]!.effect === "write");
+    return id === undefined ? [] : suggestPreview(id, operation, operations, actions, opts.scopeParam) ?? [];
+  });
+
   const system: SystemFile = {
     ...(opts.description === undefined ? {} : { description: opts.description }),
     spec: specFileName(opts.id, opts.specText),
@@ -154,7 +168,7 @@ export async function connectSystem(root: string, opts: ConnectOptions): Promise
 
   await writeFileAtomic(specFile, opts.specText);
   await writeFileAtomic(systemFile, text);
-  return { file: `systems/${opts.id}.yaml`, added, skipped, warnings };
+  return { file: `systems/${opts.id}.yaml`, added, skipped, warnings, suggestions };
 }
 
 function specFileName(id: string, specText: string): string {
@@ -206,6 +220,53 @@ function buildAction(
       ...(response === undefined ? {} : { response })
     }
   };
+}
+
+/** Finds the read that returns the record a change is about: the same address, the one above it, or its list. */
+function suggestPreview(id: string, write: Operation, operations: Operation[], actions: Record<string, SystemAction>, scopeParam: string | undefined): PreviewSuggestion | undefined {
+  const inputs = write.params.map((param) => param.name);
+  const reads = operations.filter((read) => read.method === "GET" && read.unsupported === undefined && read.params.every((param) => !param.required || inputs.includes(param.name)));
+  const closest = (candidates: Operation[]) => candidates.sort((a, b) => b.path.length - a.path.length)[0];
+  const above = (read: Operation) => write.path === read.path || write.path.startsWith(`${read.path}/`);
+  const shape = (read: Operation) => buildAction(read, "read", scopeParam).action.response ?? {};
+
+  const single = closest(reads.filter((read) => above(read) && read.path.endsWith("}") && shape(read).items === undefined));
+  const last = /\{([^}]+)\}[^{]*$/.exec(write.path)?.[1];
+  const rows = single !== undefined || last === undefined ? undefined
+    : closest(reads.filter((read) => write.path.startsWith(`${read.path}/{${last}}`) && shape(read).items !== undefined && (shape(read).fields ?? []).some((field) => field === last || field === "id")));
+  const read = single ?? rows;
+  const fields = read === undefined ? [] : shape(read).fields ?? [];
+  if (read === undefined || fields.length === 0) return undefined;
+
+  const find = rows === undefined ? undefined : { [fields.includes(last!) ? last! : "id"]: last! };
+  const values = write.params.filter((param) => param.in === "body" && fields.includes(param.name)).map((param) => param.name);
+  const state = fields.find((field) => /^(status|state)$/i.test(field));
+  const fixed = values.length === 0 && !write.params.some((param) => param.in === "body") ? state : undefined;
+  if (values.length === 0 && fixed === undefined) return undefined;
+
+  const taken = Object.keys(actions).find((name) => actions[name]!.operation === read.key);
+  const lookup = taken ?? uniqueId(snakeCase(read.key), Object.keys(actions));
+  const given = read.params.map((param) => param.name).filter((name) => inputs.includes(name));
+  const title = fields.filter((field) => /(name|title|email)$/i.test(field)).slice(0, 2);
+  const changes = Object.fromEntries((fixed === undefined ? values : [fixed]).map((name) => [inWords(name), fixed === undefined ? { now: name, after: name } : { now: name }]));
+  const preview = { lookup, ...(given.length === 0 ? {} : { with: Object.fromEntries(given.map((name) => [name, name])) }), ...(find === undefined ? {} : { find }), ...(title.length === 0 ? {} : { title }), changes };
+  let settings: unknown = { preview };
+  if (taken === undefined) {
+    const { action } = buildAction(read, "read", scopeParam);
+    const needed = [...title, ...values, ...Object.keys(find ?? {})];
+    settings = { [lookup]: { ...action, response: { ...action.response, fields: fields.filter((field) => needed.includes(field) || field === fixed) } }, [id]: { preview } };
+  }
+  return {
+    action: id,
+    yaml: YAML.stringify(settings).trimEnd(),
+    note: fixed === undefined ? "Keep only what staff should see." : `Add becomes: <what ${fixed} will be> if this change always gives the same result.`,
+  };
+}
+
+/** `startsAt` or `starts_at` as `Starts at`. */
+function inWords(name: string): string {
+  const words = name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[^A-Za-z0-9]+/g, " ").trim().toLowerCase();
+  return words === "" ? "Value" : words[0]!.toUpperCase() + words.slice(1);
 }
 
 /**

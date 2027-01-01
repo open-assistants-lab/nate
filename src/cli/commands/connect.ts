@@ -86,8 +86,12 @@ export const connectCommand: Command = {
         `  skipped: ${result.skipped.length}`,
         ...result.skipped.map((item) => `    ${item.operation}: ${item.reason}`),
         ...result.warnings.map((warning) => `  warning: ${warning}`),
+        ...result.suggestions.flatMap((item) => [
+          `  suggestion: show people what ${item.action} will change. Check this, then add it to ${result.file} under actions${/^preview:/.test(item.yaml) ? `.${item.action}` : ""}. ${item.note}`,
+          ...item.yaml.split("\n").map((line) => `    ${line}`),
+        ]),
       ],
-      data: { file: result.file, added: result.added, skipped: result.skipped, warnings: result.warnings },
+      data: { file: result.file, added: result.added, skipped: result.skipped, warnings: result.warnings, suggestions: result.suggestions },
       next: `nate add <assistant> --name <name> --purpose <purpose> --action ${first.includes(".") ? first : `${id}.${first}`}`,
     };
   },

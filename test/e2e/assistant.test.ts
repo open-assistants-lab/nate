@@ -192,7 +192,7 @@ test("Telegram: typing approve confirms the one change shown; with two waiting i
   const waiting = () => messages().filter((m) => m.reply_markup !== undefined).length;
   await text(1001, price({ siteId: "north", itemId: "rye", price: 4 }));
   await until(() => waiting() || undefined);
-  await text(1001, "Approve");
+  await text(1001, "Yes");
   await until(() => writes()[0]);
   assert.equal(writes().length, 1);
   sent.length = 0; api.requests.length = 0;

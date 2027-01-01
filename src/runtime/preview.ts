@@ -4,8 +4,8 @@ import type { CompiledAction, CompiledPreview, PreviewNames } from "./types.ts";
 
 type Row = Record<string, unknown>;
 
-/** What the person is shown, and a fingerprint of it that changes when the record does. */
-export type Preview = { ok: true; text: string; shown: string } | { ok: false; reason: string };
+/** What the person is shown, a fingerprint of it that changes when the record does, and whether the record already holds the new values. */
+export type Preview = { ok: true; text: string; shown: string; done?: boolean } | { ok: false; reason: string };
 
 /** Reads through the guard, as the same person. Gives the record, or the rows of a list. */
 export type LookUp = (actionId: string, input: Row) => Promise<{ ok: true; data: unknown } | { ok: false; reason: string }>;
@@ -41,6 +41,7 @@ export async function buildPreview(action: CompiledAction, preview: CompiledPrev
   const title = preview.title.map((field) => record[field]);
   const lines: string[] = [];
   const now: unknown[] = [];
+  const reached: boolean[] = [];
   for (const change of preview.changes) {
     now.push(record[change.now]);
     let names: Names | undefined;
@@ -55,6 +56,7 @@ export async function buildPreview(action: CompiledAction, preview: CompiledPrev
       lines.push(`${change.label}: ${before.text}`);
       continue;
     }
+    reached.push(sameValue(record[change.now], change.becomes ?? given(input, change.after!)));
     const next = list(change.becomes ?? given(input, change.after!), names);
     if (next.unnamed) return { ok: false, reason: `${change.label} names something ${action.system} does not list.` };
     lines.push(before.text === next.text ? `${change.label}: ${before.text} ${SAME}` : `${change.label}: ${before.text} → ${next.text}`);
@@ -68,7 +70,13 @@ export async function buildPreview(action: CompiledAction, preview: CompiledPrev
     ...describeChange(action, input, covered),
   ].join("\n");
   // The values as they came too: "8" and 8 read the same but are not the same record.
-  return { ok: true, text, shown: createHash("sha256").update(canonicalJson({ text, title, now })).digest("hex") };
+  return { ok: true, text, shown: createHash("sha256").update(canonicalJson({ text, title, now })).digest("hex"), ...(reached.length === 0 ? {} : { done: reached.every(Boolean) }) };
+}
+
+/** A list of ids is the same in any order. */
+function sameValue(a: unknown, b: unknown): boolean {
+  const plain = (value: unknown) => canonicalJson(Array.isArray(value) ? value.map((item) => canonicalJson(item)).sort() : value);
+  return sameId(a, b) || plain(a) === plain(b);
 }
 
 /** Only what was sent: an input called `constructor` must not find the one every object has. */

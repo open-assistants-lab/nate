@@ -37,7 +37,7 @@ async function ask(message = SOURDOUGH, person = "maria") {
   return { session, ids, press, say };
 }
 
-for (const words of ["approve", "Approve", " APPROVE "]) {
+for (const words of ["approve", "Approve", " APPROVE ", "yes", "Yes.", "yes please", "Yes, please!"]) {
   test(`typing ${JSON.stringify(words)} confirms the one change that was shown, once`, async () => {
     const { ids, press, say } = await ask();
     assert.match(ids[0]!.request.prompt, /sourdough[\s\S]*9/);
@@ -54,7 +54,7 @@ test("pressing the button confirms it too", async () => {
   assert.equal(sent(), 1);
 });
 
-for (const words of ["approve, and what about harbour?", "don't approve", "ok do it"]) {
+for (const words of ["approve, and what about harbour?", "don't approve", "ok do it", "yes but make it 10", "yes?", "yesterday", "1", "2"]) {
   test(`${JSON.stringify(words)} is not a clear yes to this change, so nothing is sent`, async () => {
     const { say } = await ask();
     await say(words);
@@ -66,6 +66,7 @@ test("with two changes waiting, a typed approve asks which one, and each button 
   const { ids, press, say } = await ask(`${SOURDOUGH}\n${CROISSANT}`);
   assert.equal(ids.length, 2);
   await assert.rejects(say("approve"), /More than one change is waiting/);
+  await assert.rejects(say("yes"), /More than one change is waiting/);
   assert.equal(sent(), 0);
   const croissant = ids.find((i) => /croissant/.test(i.request.prompt))!;
   await press(croissant.interactionId);
@@ -102,5 +103,12 @@ test("typing deny, or pressing it, sends nothing", async () => {
   assert.equal(sent(), 0);
   const { ids, press } = await ask();
   await press(ids[0]!.interactionId, "deny");
+  assert.equal(sent(), 0);
+});
+
+test("yes with nothing waiting is an ordinary message", async () => {
+  const { ids, press, say } = await ask();
+  await press(ids[0]!.interactionId, "deny");
+  assert.equal((await say("yes")).status, "completed");
   assert.equal(sent(), 0);
 });

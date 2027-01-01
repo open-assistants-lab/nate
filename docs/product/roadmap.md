@@ -16,6 +16,7 @@ No release dates are committed. Each stage should demonstrate a user outcome bef
 |---|---|
 | 0.1.0 | A numbered private package that installs and works on a clean machine, and a change needs a clear yes from the person who asked. [Readiness](0.1.0-release-readiness.md) |
 | 0.1.1 | A person sees what one change will do before confirming it, whatever the system. [Scope](confirmed-changes.md) |
+| 0.1.2 | Making a real change goes smoothly: one plain yes, suggested previews, a clue when a reply is lost |
 | 0.2.0 | Connect more systems without changing Nate: standard sign-in first, then MCP servers |
 
 Reporting rules computed in code wait until real use shows the model needs them. Each version is tested on made-up systems that differ from one another.

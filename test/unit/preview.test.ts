@@ -10,12 +10,17 @@ import { ReceiptLog, createGuard, usedActions, type CompiledAction, type Guard, 
 const records: Record<string, unknown> = {};
 const writes: { path: string; body: unknown }[] = [];
 let failReads = false;
+let lose: "no" | "after" | "before" = "no";
 const server = createServer(async (req, res) => {
   const send = (status: number, value: unknown) => res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(value));
   if (req.method === "GET") return failReads ? send(500, { error: "secret detail" }) : send(req.url! in records ? 200 : 404, records[req.url!] ?? {});
   let text = "";
   for await (const chunk of req) text += chunk;
   writes.push({ path: req.url!, body: JSON.parse(text || "{}") });
+  if (lose !== "no") {
+    if (lose === "after") Object.assign(records[req.url!] as object, JSON.parse(text || "{}"));
+    return void req.socket.destroy();
+  }
   send(200, { saved: true });
 });
 await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
@@ -58,6 +63,7 @@ beforeEach(() => {
   person = everything();
   file = join(dir, `${++n}.jsonl`);
   failReads = false;
+  lose = "no";
   writes.length = 0;
   for (const key of Object.keys(records)) delete records[key];
   records["/prices/sour"] = { itemName: "Sourdough", price: 8, cost: 3.1 };
@@ -140,8 +146,11 @@ test("if the record changed after it was shown, nothing is sent, and asking agai
   assert.match((result as { reason: string }).reason, /changed after it was shown/);
   assert.doesNotMatch(JSON.stringify(result), /12|Sourdough/);
   assert.deepEqual(writes, []);
-  assert.match((await ask("shop.set_price", { itemId: "sour", price: 9 }, "c2") as { text: string }).text, /12 → 9/);
+  const again = (await ask("shop.set_price", { itemId: "sour", price: 9 }, "c2") as { text: string }).text.split("\n");
+  assert.match(again[1]!, /^Note: this changed after you were last asked/);
+  assert.equal(again[3], "Price: 12 → 9");
   assert.equal((await confirm("shop.set_price", { itemId: "sour", price: 9 }, "c2")).status, "ok");
+  assert.doesNotMatch((await ask("shop.set_price", { itemId: "sour", price: 9 }, "c3") as { text: string }).text, /Note:/);
 });
 
 test("a change to something that was not shown does not get in the way", async () => {
@@ -260,4 +269,28 @@ test("looking at the record does not count as the assistant using an action", as
   assert.deepEqual(usedActions(await new ReceiptLog(file).all()), []);
   await confirm("shop.set_price", { itemId: "sour", price: 9 });
   assert.deepEqual(usedActions(await new ReceiptLog(file).all()), ["shop.set_price"]);
+});
+
+test("when the reply is lost, the person hears what the record shows now, and it still waits for someone", async () => {
+  await shown("shop.set_price", { itemId: "sour", price: 9 });
+  lose = "after";
+  const made = await confirm("shop.set_price", { itemId: "sour", price: 9 });
+  assert.equal(made.status, "unknown");
+  assert.match((made as { reason: string }).reason, /The record now shows the new values/);
+  assert.match((await refused("shop.set_price", { itemId: "sour", price: 9 })), /unresolved/);
+  assert.match(await readFile(file, "utf8"), /"outcome":"unknown".*now shows the new values/);
+
+  records["/prices/sour"] = { itemName: "Sourdough", price: 8 };
+  lose = "before";
+  await ask("shop.set_price", { itemId: "sour", price: 7 }, "c2");
+  const not = await confirm("shop.set_price", { itemId: "sour", price: 7 }, "c2");
+  assert.equal(not.status, "unknown");
+  assert.match((not as { reason: string }).reason, /The record does not show the new values/);
+  assert.doesNotMatch(JSON.stringify(not), /Sourdough/);
+});
+
+test("nothing is concluded when the record already had those values, or cannot be read", async () => {
+  lose = "after";
+  await shown("shop.set_price", { itemId: "sour", price: 8 });
+  assert.doesNotMatch(JSON.stringify(await confirm("shop.set_price", { itemId: "sour", price: 8 })), /The record/);
 });

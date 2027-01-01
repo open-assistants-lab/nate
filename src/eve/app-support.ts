@@ -111,16 +111,19 @@ const settled = (session: string, call: string) => waiting.delete(`${session}/${
 
 const WHICH_CHANGE = "More than one change is waiting. Please use the button under the one you mean.";
 
+const YES = /^(yes|yes,? please|approve)[.!]?$/i;
+
 /**
- * Eve takes the word "approve" as a yes to the first open question. That is a clear answer to one change, but not
- * to one of several. Any other message withdraws the questions, so they stop waiting.
+ * What a typed message means while changes wait. Eve itself takes "approve", or the number of a button, as an answer
+ * to the first open question. A plain yes is clear when one change waits, and not when several do. A number is never
+ * a yes: it may answer something else. Any other message withdraws the questions, so they stop waiting.
  */
-function isUnclearYes(text: unknown, mine: (change: Waiting) => boolean): boolean {
+function readAnswer(typed: string, mine: (change: Waiting) => boolean): { text: string } | { unclear: true } {
+  const text = typed.trim();
   const open = [...waiting].filter(([, change]) => mine(change));
-  const word = typeof text === "string" ? text.trim().toLowerCase() : "";
-  if (word === "approve") return open.length > 1;
-  if (word !== "deny") for (const [key] of open) waiting.delete(key);
-  return false;
+  if (YES.test(text)) return open.length > 1 ? { unclear: true } : { text: open.length === 1 ? "approve" : typed };
+  if (text.toLowerCase() !== "deny") for (const [key] of open) waiting.delete(key);
+  return { text: /^0*[1-9]$/.test(text) ? `${text}.` : typed };
 }
 
 /** Only the person who asked can answer. How they do it, by button or in words, is up to the channel. */
@@ -230,14 +233,12 @@ export function nateWebChannel(config: CompiledAssistant) {
     auth: [auth],
     uploadPolicy: "disabled",
     async onMessage(ctx, message) {
-      const { sessionId } = ctx.eve;
-      if (sessionId !== undefined && isUnclearYes(message, (change) => change.session === sessionId)) {
-        throw new HttpError(422, { code: "which_change", message: WHICH_CHANGE });
-      }
+      const answer = typeof message === "string" ? readAnswer(message, (change) => change.session === ctx.eve.sessionId) : { text: message };
+      if ("unclear" in answer) throw new HttpError(422, { code: "which_change", message: WHICH_CHANGE });
       const caller = defaultEveAuth(ctx);
       const person = personFor(await people(), String(caller?.attributes.natePerson));
       if (person === undefined) throw new HttpError(403, { code: "forbidden", message: ACCESS_CHANGED });
-      return { auth: caller, clientContext: [turnContext(config, person), ...pageContext(ctx.eve.clientContext)] };
+      return { auth: caller, message: answer.text, clientContext: [turnContext(config, person), ...pageContext(ctx.eve.clientContext)] };
     },
   });
 }
@@ -261,10 +262,13 @@ export function nateTelegramChannel(config: CompiledAssistant, botUsername: stri
       }
       const auth = defaultTelegramAuth(message);
       if (auth === null) return null;
-      if (isUnclearYes(message.text, (change) => change.principal === auth.principalId)) {
+      const answer = readAnswer(message.text ?? "", (change) => change.principal === auth.principalId);
+      if ("unclear" in answer) {
         await ctx.telegram.sendMessage(WHICH_CHANGE);
         return null;
       }
+      // Telegram's result cannot replace the text, so it is changed where Eve reads it next.
+      if (message.text !== undefined) (message as { text: string }).text = answer.text;
       return { auth: { ...auth, attributes: { ...auth.attributes, ...identity(person) } }, context: [turnContext(config, person)] };
     },
     async sessionKey({ defaultKey, message }) {

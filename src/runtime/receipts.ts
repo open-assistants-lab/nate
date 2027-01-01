@@ -99,7 +99,7 @@ function parseLine(line: string): Receipt | undefined {
 }
 
 /** Marks a read Nate made to show or check a change, which the assistant did not ask for. */
-export const PREVIEW_CALL = /\/(preview|check)-\d+$/;
+export const PREVIEW_CALL = /\/(preview|check|after)-\d+$/;
 
 /** The actions the assistant used: neither refused, nor only asked about. */
 export function usedActions(receipts: Receipt[]): string[] {

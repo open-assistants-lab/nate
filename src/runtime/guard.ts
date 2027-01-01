@@ -14,7 +14,10 @@ const ANSWERED_WITHHELD = "The business system answered without an error. Its de
 /** No stronger than the first answer: that may have been an answer without an error, not a confirmation. */
 const ALREADY_MADE = "This change was already sent, and the business system answered without an error. It was not sent again.";
 
-const RECORD_CHANGED = "The record changed after it was shown, so nothing was sent. Offer to ask again with its current values.";
+const RECORD_CHANGED = "The record changed after it was shown, so nothing was sent. If they still want it, call this again now: they will be shown the current values and asked again. What you read about it earlier may be out of date.";
+const NOW_NEW = " The record now shows the new values, so it was probably made. A person must still check.";
+const NOW_NOT = " The record does not show the new values at the moment. It may still change, so a person must check.";
+const LOOK_AGAIN = "Note: this changed after you were last asked. Please read it again.";
 const NOT_SHOWN = "This change was not shown to the person in full, so nothing was sent. Ask again.";
 
 type Allowed = Extract<Decision, { decision: "allow" | "confirm" }>;
@@ -141,14 +144,18 @@ export function createGuard(opts: GuardOptions): Guard {
       if (decision.decision === "deny") return { status: "refused", reason: decision.reason };
       const preview = await look(request, action, "preview");
       if (!preview.ok) return { status: "refused", reason: `What this would change could not be shown, so nobody was asked and nothing was sent. ${preview.reason}` };
+      let changed: boolean;
       try {
-        const earlier = shownFor(await receipts.all(), request);
+        const all = await receipts.all();
+        const earlier = shownFor(all, request);
+        changed = changedSinceAsked(all, request, action);
         if (earlier !== undefined && earlier !== preview.shown) return { status: "refused", reason: RECORD_CHANGED };
         if (earlier === undefined) await receipts.append(receiptFor(request, action, "asked", { shown: preview.shown }));
       } catch {
         return { status: "refused", reason: "The question could not be recorded, so nobody was asked. Check the receipts file." };
       }
-      return { status: "ready", text: preview.text };
+      const [first = "", ...rest] = preview.text.split("\n");
+      return { status: "ready", text: changed ? [first, LOOK_AGAIN, ...rest].join("\n") : preview.text };
     },
 
     async run(request) {
@@ -185,6 +192,13 @@ export function createGuard(opts: GuardOptions): Guard {
   function shownFor(all: Receipt[], request: RunRequest): string | undefined {
     const id = receiptId(request.session, request.call, request.actionId);
     return all.find((receipt) => receipt.id === id && receipt.phase === "asked" && receipt.person === request.personId)?.shown;
+  }
+
+  /** They said yes to this same change a moment ago, and it was stopped. A second question that looks alike must say so. */
+  function changedSinceAsked(all: Receipt[], request: RunRequest, action: CompiledAction): boolean {
+    const hash = changeHash(action, request.actionId, request.input);
+    const last = all.findLast((receipt) => receipt.inputHash === hash && receipt.session === request.session && receipt.person === request.personId && receipt.phase === "settled");
+    return last?.reason === RECORD_CHANGED;
   }
 
   async function runRead(request: RunRequest, action: CompiledAction | undefined): Promise<ActionResult> {
@@ -280,9 +294,10 @@ export function createGuard(opts: GuardOptions): Guard {
     }
 
     // The person agreed to what they saw, so look again: it must still be true just before sending.
+    let before: Preview | undefined;
     if (action.preview !== undefined && request.confirmed) {
       const shown = shownFor(all, request);
-      const again = shown === undefined ? undefined : await look(request, action, "check");
+      const again = before = shown === undefined ? undefined : await look(request, action, "check");
       const stop = again === undefined ? NOT_SHOWN
         : !again.ok ? `The record could not be checked again, so nothing was sent. ${again.reason}`
         : again.shown !== shown ? RECORD_CHANGED : undefined;
@@ -302,6 +317,11 @@ export function createGuard(opts: GuardOptions): Guard {
 
     const outcome = await callAction(action, request.input, env, { timeoutMs: opts.timeoutMs, idempotencyKey: id, actAs: decision.actAs });
     const settled = settle(action, outcome, decision, true, id);
+    // Nobody knows if it happened, so say what the record shows. That is a clue, not proof: it stays open for a person.
+    if (settled.outcome === "unknown" && before?.ok === true && before.done === false) {
+      const now = await look(request, action, "after");
+      if (now.ok) settled.reason = (settled.result as { reason: string }).reason += now.done ? NOW_NEW : NOW_NOT;
+    }
     try {
       await receipts.append(receiptFor(request, action, "settled", settledFields(decision, settled)));
     } catch {

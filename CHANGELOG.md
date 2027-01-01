@@ -2,6 +2,18 @@
 
 Versions of the Nate toolkit. `nate release` numbers a business project, which is a different thing. Anything that changes what people are asked, what is sent or what is recorded is listed under **Behaves differently**.
 
+## 0.1.2 — not yet released
+
+From trying a real model on a made-up stocktake approval, set up from `nate connect`'s own suggestion.
+
+- **One yes, not two.** The assistant no longer asks "shall I go ahead?" before the confirmation that Nate shows.
+- **A plain "yes" confirms,** when one change is waiting. With several, the person is asked which.
+- **Typing "1" no longer confirms a change.** In earlier versions it did, because a number picked the first button.
+- **A changed record says so.** If the record changed after someone said yes, the next question has a note telling them to read it again.
+- **A lost reply comes with a clue.** For a change with a `preview`, Nate looks at the record again and says whether it shows the new values. The change still waits for `nate resolve`.
+- **`nate connect` suggests a `preview`** when the API has a lookup for the record. It writes nothing: the engineer checks it and copies it.
+- The assistant corrects a small input slip, such as "North" for "north", instead of treating the refusal as final.
+
 ## 0.1.1 — 1 January 2027
 
 - **People see what a change will do.** Name a lookup the system already has, and the confirmation shows the record by name, with each value now and after. Nothing about a system is built into Nate. See `docs/guides/confirming-changes.md`.

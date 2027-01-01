@@ -34,6 +34,8 @@ actions:
 
 Then give everyone who may make the change the lookup too, for the same scopes: `nate allow maria shop.get_price --scope north`. `nate check` says who is missing it. The lookup runs with that person's access. The model cannot use the lookup, or see what it returned, unless the assistant lists it under `actions`.
 
+`nate connect` suggests these settings when it finds a lookup for the record. Check them, keep what staff should see, and copy them in.
+
 ## Other shapes
 
 **The lookup returns a list.** Say which row: `find: { ref: bookingRef }` is the row's field and this change's input. Exactly one row must match, or nobody is asked.
@@ -50,6 +52,7 @@ Then give everyone who may make the change the lookup too, for the same scopes: 
 - If the record cannot be found, read or shown in full, nobody is asked and nothing is sent.
 - After the yes, Nate reads the record again. If anything shown is different, it sends nothing and the assistant offers to ask again. It is the same after a restart.
 - The preview's text is kept in the conversation, like the rest of it. Receipts keep only a fingerprint, and the model never receives the text.
+- If the reply to the change is lost, Nate looks once more and says whether the record shows the new values. That is a clue, not proof, so the change stays blocked until someone settles it with `nate resolve`.
 - Someone with `--direct` access is not asked, so they get no preview.
 
 **A small gap remains** between that last read and the change. Only the business system can close it, by refusing a change to a record that has moved on. If an old value would be dangerous there, ask its owner for that.

@@ -97,7 +97,7 @@ conversation.state = session.state;
 
 **Show a pending confirmation, and answer it.** When `result.status` is `awaiting-input`, `result.interactions` lists each change the assistant wants to make. `interaction.request.prompt` is the exact change: the action and every value it will send. Show all of it, escaped, with Confirm and Cancel buttons. Nothing has changed yet.
 
-It is plain text, one item to a line, so you can lay it out your own way. The first line is the action. With a [preview](confirming-changes.md), the next line says which record it is, if the definition names one, and then come lines such as `Price: 8 → 9`. Any value that contains a line break, a quote or an arrow is quoted, so splitting a line at its first `: ` and at ` → ` is safe. Show a line you do not recognise as it is.
+It is plain text, one item to a line, so you can lay it out your own way. The first line is the action. With a [preview](confirming-changes.md), the next line says which record it is, if the definition names one, and then come lines such as `Price: 8 → 9`. Any value that contains a line break, a quote or an arrow is quoted, so splitting a line at its first `: ` and at ` → ` is safe. If the record changed after an earlier question, the second line is a `Note: ` that says so; make it stand out. Show a line you do not recognise as it is.
 
 ```js
 // Confirm: approve. Cancel: deny. Both come from the same person's conversation.
@@ -116,7 +116,7 @@ The raw routes are `POST /eve/v1/session` (create, with `message`), `POST /eve/v
 
 Nate returns `{ status, ... }` from every action: `ok`, `denied`, `failed` or `unknown`. All four arrive as a *completed* call, so read `output.status` before showing a tick. Show `denied` and `failed` as not done, and `unknown` as "needs checking".
 
-A person can confirm with your button, which sends the interaction's id and `optionId`, or by typing "approve" on its own. With more than one change waiting, the typed word gets `422` with code `which_change` and a sentence to show them, and the questions stay open.
+A person can confirm with your button, which sends the interaction's id and `optionId`, or by typing "yes" or "approve" on its own. With more than one change waiting, the typed word gets `422` with code `which_change` and a sentence to show them, and the questions stay open.
 
 Any other message sent while a question is open withdraws that question, and its button then does nothing. Either refuse new messages until it is answered, as the example does, or remove the button when you send one.
 
