@@ -2,78 +2,64 @@
 
 **Let AI get certain information from your business systems, or make a certain change in them, safely.** The model does the thinking. Nate controls what it can touch.
 
-Nate is Open Assistants Lab’s self-hosted toolkit for engineers to deploy AI assistants into a business quickly. Business owners should be able to extend them too. Staff use their existing applications and channels. Nate is where the people responsible for those agents configure, test and operate them.
+You are an engineer setting up an AI assistant for a business. Nate connects it to the systems they already have, gives each person only what they may see, and asks before it changes anything.
 
-**Work through the agent you already use.** Engineers could drive Nate from Etti, Claude Code, Codex, Pi or OpenCode; owners from Ade, Muse, dots or Claude Duet. This is the intended direction, not current support.
+```text
+Maria: Put sourdough up to $9 at North Street
 
-**Status: early build.** The engineer's path works on made-up data: connect a business system, set access, try questions, test, and package for a server. The source is public so you can read and try it. There is no npm package yet, settings may change between versions, and it is not proven in production.
+  Change the selling price of an item
+  Sourdough, North Street
+  Price: 8 → 9
+                                [Approve]  [Deny]
+```
 
-**Nate builds assistants; your coding agent does the building.** Nate has no coding agent or build mode of its own. Point your agent at the [Nate skill](skills/nate/SKILL.md).
-
-**Version:** `nate --version`. What changed: [changelog](CHANGELOG.md). `nate release` numbers a business project, not Nate.
+- **No grant, no access.** You say who may use what, and for which sites. Rows and fields they may not see never reach the model.
+- **A yes covers what was shown.** If the record changes before they answer, nothing is sent and they are asked again.
+- **Nothing is sent twice.** If a reply is lost, Nate says so, and blocks that change until someone has checked.
+- **Any system with an API description.** You name its lookups and changes in a file. Nothing about your system goes into Nate's code.
+- **Staff stay where they are:** in your own app, or Telegram.
 
 ## Try it
 
-You need Node 24 or later. Docker is needed only for `nate deploy --up`. From an installed package, follow [your first assistant](docs/guides/first-assistant.md) instead.
+Ten minutes, on a made-up bakery. You need Node 24 or later, and no model account.
 
 ```bash
-npm install && npm run build
-node examples/harbour/server.mjs 4010 &          # a made-up shop system
+git clone https://github.com/open-assistants-lab/nate && cd nate
+npm ci && npm run build
 alias nate="node $PWD/dist/cli/main.js"
 SPEC=$PWD/examples/harbour/shop.openapi.json
+node examples/harbour/server.mjs 4010 &          # the made-up shop system
 
 nate new /tmp/harbour --business "Harbour Bakery" --timezone Australia/Sydney --model mock:mock
 cd /tmp/harbour
-nate connect shop --spec "$SPEC" --auth bearer:SHOP_TOKEN --scope siteId
-nate add stock_checker --name "Stock checker" --purpose "Tell shop managers what was counted" --action shop.list_counts
+nate connect shop --spec "$SPEC" --auth bearer:SHOP_TOKEN --scope siteId --only listCounts --write setPrice
+nate add stock_checker --name "Stock checker" --purpose "Tell shop managers what was counted" --action shop.list_counts --action shop.set_price
 nate person maria --name Maria
 nate allow maria shop.list_counts --scope north
+nate allow maria shop.set_price --scope north
 echo "SHOP_TOKEN=harbour-demo-token" > .env
-nate check
-nate ask stock_checker --as maria 'call:shop_list_counts {"siteId":"north"}'
+
+nate ask stock_checker --as maria 'call:shop_list_counts {"siteId":"north"}'     # answers
 nate ask stock_checker --as maria 'call:shop_list_counts {"siteId":"harbour"}'   # refused
+nate ask stock_checker --as maria 'call:shop_set_price {"siteId":"north","itemId":"sourdough","price":9}'   # asks first
 ```
 
-The `mock` model only follows `call:` messages. For real answers use `--model anthropic:<model>` or `openai-compatible:<model>` and put the key in `.env`.
+The `mock` model only follows `call:` messages. For real questions, create the project with `--model anthropic:<model>` or `openai-compatible:<model>` and put the key in `.env`.
 
-If you use a coding agent, point it at [the skill](skills/nate/SKILL.md) and tell it about the business. How it works: [design](docs/architecture/2026-12-30-fde-first-build.md).
+**With a coding agent,** which is how we use it: point it at [the Nate skill](skills/nate/SKILL.md) and tell it about the business.
 
-**Next milestone:** [Deterministic reporting and evidence — review and development handoff](docs/product/next-development.md). Start with the read-only example; the later milestones are separate.
+## Next
 
-**For peer reviewers:** [Review brief and reading order](PEER_REVIEW.md) · [Context](docs/product/review-context.md) · [Proposed validation plan](docs/product/validation-plan.md) · [Research index](docs/research/README.md)
+- [Your first assistant](docs/guides/first-assistant.md), including running it with Docker
+- [Show what a change will do](docs/guides/confirming-changes.md)
+- [Connect your website](docs/guides/website.md)
+- [Add your own tools](docs/guides/own-tools.md)
+- [Changelog](CHANGELOG.md) · [Roadmap](docs/product/roadmap.md) · [Everything else](docs/README.md)
 
-## Start here
+## What it is not, yet
 
-**Review drafts:** [Product requirements](docs/product/product-requirements.md) · [Domain model](docs/product/domain-model.md) · [Six reference scenarios](docs/product/reference-scenarios.md)
+Nate is an early build, and not proven in production. Settings may change between versions. There is no npm package. It cannot sign in to systems with OAuth or use MCP servers; both are next. One assistant runs as one server process. It has no screens of its own: your app shows the answers, and there is an [example website](examples/website/server.ts).
 
-- [Vision](docs/product/vision.md) · [Positioning](docs/product/positioning.md) · [Who it serves](docs/product/personas.md)
-- [Principles](docs/product/principles.md) · [Editions](docs/product/editions.md) · [Roadmap](docs/product/roadmap.md)
-- [Agents](docs/concepts/agents.md) · [Runtimes](docs/concepts/runtimes.md) · [Users and teams](docs/concepts/users-and-teams.md)
-- [Dynamic context](docs/concepts/dynamic-context.md) · [Permissions](docs/concepts/permissions.md) · [Integrations](docs/concepts/integrations.md) · [Channels](docs/concepts/channels.md) · [Evaluations](docs/concepts/evaluations.md)
+It runs on [Eve](https://www.npmjs.com/package/eve), which handles the conversation.
 
-- [Identity and access: draft product specification and six supporting studies](docs/product/identity-and-access.md)
-
-## Discovery research
-
-### Engineering for existing and legacy systems
-
-1. [Business roles, rules and internal controls](docs/research/2026-12-30-business-controls.md)
-2. [Policy engines: mixed roles, bad data and revocation](docs/research/2026-12-30-policy-scenarios.md)
-3. [Lightweight ontology and historical identifiers](docs/research/2026-12-30-lightweight-ontology.md)
-4. [Agent integration: APIs, files, shared accounts and human handover](docs/research/2026-12-30-agent-integration-methods.md)
-5. [Deployment, operations and recovery](docs/research/2026-12-30-deployment-and-legacy-operations.md)
-
-### Building with Nate
-
-- [First build trial: Nate against plain Eve](docs/research/2026-12-30-first-build-trial.md)
-- [Building through coding and personal agents](docs/research/2026-12-30-building-agents.md)
-
-### Earlier studies
-
-- [Palantir: how a business object becomes an agent action](docs/research/2026-12-30-palantir-ontology-and-agents.md)
-
-- [Competitive landscape and the case for Nate](docs/research/2026-12-30-competitive-landscape.md)
-- [Eve runtime: capabilities and limits](docs/research/2026-12-30-eve-runtime.md)
-- [Identity, permissions and teams](docs/research/2026-12-30-identity-and-teams.md)
-
-See [contributing](CONTRIBUTING.md), [security](SECURITY.md) and the [MIT licence](LICENSE).
+[Contributing](CONTRIBUTING.md) · [Report a security problem](SECURITY.md) · [MIT licence](LICENSE)

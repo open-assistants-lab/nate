@@ -1,3 +1,4 @@
+export * from "./activity.ts";
 export * from "./canonical.ts";
 export * from "./decide.ts";
 export * from "./filter.ts";

@@ -77,7 +77,7 @@ The assistant may answer from what it already knows without calling anything. Fo
 
 A change shows the person every value and waits for them to confirm. Values such as ids mean nothing to staff, so when the system has a lookup for the record, add a `preview`: it shows the record by name with each value now and after, and stops if the record changes before sending. Follow `docs/guides/confirming-changes.md`. `--direct` on `nate allow` removes that step; use it only when the business asks for it.
 
-If a reply is lost, or the business system has not finished a change (HTTP 202), the result is `unknown`, and `nate ask` exits with 1. Nate will not send that change again. Ask a person to look in the business system, then record what they found with `nate resolve <receipt> happened` or `did-not-happen`. Never resolve it on a guess.
+If a reply is lost, or the business system has not finished a change (HTTP 202), the result is `unknown`, and `nate ask` exits with 1. Nate will not send that change again. Ask a person to look in the business system, then record what they found with `nate resolve <receipt> happened` or `did-not-happen`. Never resolve it on a guess. The business's own app can also list changes and settle one; see `docs/guides/website.md`.
 
 ## Deploy
 

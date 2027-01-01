@@ -11,7 +11,7 @@ import { createHmac, randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { parse } from "yaml";
-import { Client, ClientError, SessionNotActiveError, type ClientSessionState } from "eve/client";
+import { Client, ClientError, SessionNotActiveError, type ClientSession, type ClientSessionState } from "eve/client";
 
 /** How long a token from this server may live. The assistant accepts at most an hour. */
 const TOKEN_LIFETIME_S = 10 * 60;
@@ -27,27 +27,38 @@ export interface WebsiteOptions {
   /** The assistant's people.yaml. The picker lists its people, and a person removed from it is refused. */
   peopleFile: string;
   port?: number;
+  /** Who may see everyone's changes and settle an uncertain one. Your own login decides this; here it is a list. */
+  managers?: string[];
+}
+
+/** The assistant's question, as it sends it with each confirmation. See docs/guides/website.md. */
+interface Card {
+  title: string;
+  record: string | null;
+  changedSinceAsked: boolean;
+  changes: { label: string; now: string | null; after?: string | null }[];
+  sends: { name: string; value: string | null }[];
 }
 
 interface Conversation {
   person: string;
   state?: ClientSessionState;
   /** Confirmations the person has not answered yet. */
-  waiting: { interactionId: string; prompt: string }[];
+  waiting: { interactionId: string; prompt: string; card?: Card }[];
 }
 
 type Turn =
   | { status: "completed" | "failed"; reply: string; error?: string }
-  | { status: "awaiting-confirmation"; reply: string; confirm: string[] }
+  | { status: "awaiting-confirmation"; reply: string; confirm: string[]; cards: (Card | null)[] }
   | { status: "access-changed"; message: string };
 
 const ACCESS_CHANGED = "Your access changed, or you signed out. Start a new conversation.";
 
 /** A token for one person, as the website's server mints it. HS256, a short life, and the claims the assistant checks. */
-function mintToken(secret: string, assistant: string, person: string): string {
+function mintToken(secret: string, assistant: string, person: string, manage = false): string {
   const now = Math.floor(Date.now() / 1000);
   const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
-  const head = `${encode({ alg: "HS256", typ: "JWT" })}.${encode({ sub: person, aud: assistant, iat: now, exp: now + TOKEN_LIFETIME_S })}`;
+  const head = `${encode({ alg: "HS256", typ: "JWT" })}.${encode({ sub: person, aud: assistant, ...(manage ? { manage: true } : {}), iat: now, exp: now + TOKEN_LIFETIME_S })}`;
   return `${head}.${createHmac("sha256", secret).update(head).digest("base64url")}`;
 }
 
@@ -85,10 +96,14 @@ export function startWebsite(opts: WebsiteOptions): Promise<{ url: string; close
   });
 
   /** Keeps the conversation's cursor, and reads what the assistant said or is waiting for. */
-  function read(conv: Conversation, result: { status: string; reply?: string; error?: { message?: string }; interactions: readonly { interactionId: string; request: { prompt?: string } }[] }): Turn {
+  async function read(conv: Conversation, session: ClientSession, result: { status: string; reply?: string; error?: { message?: string }; interactions: readonly { interactionId: string; request: { prompt?: string }; call?: { callId: string } }[] }): Promise<Turn> {
     if (result.status === "awaiting-input") {
-      conv.waiting = result.interactions.map((i) => ({ interactionId: i.interactionId, prompt: i.request.prompt ?? "" }));
-      return { status: "awaiting-confirmation", reply: result.reply ?? "", confirm: conv.waiting.map((w) => w.prompt) };
+      const cards = new Map<string, Card>();
+      for await (const event of session.stream({ startIndex: 0, follow: false })) {
+        if (event.type === "data.emitted" && event.data.kind === "nate.confirmation" && event.data.id !== undefined) cards.set(event.data.id, event.data.value as unknown as Card);
+      }
+      conv.waiting = result.interactions.map((i) => ({ interactionId: i.interactionId, prompt: i.request.prompt ?? "", card: cards.get(i.call?.callId ?? "") }));
+      return { status: "awaiting-confirmation", reply: result.reply ?? "", confirm: conv.waiting.map((w) => w.prompt), cards: conv.waiting.map((w) => w.card ?? null) };
     }
     conv.waiting = [];
     if (result.status === "completed") return { status: "completed", reply: result.reply ?? "" };
@@ -111,12 +126,12 @@ export function startWebsite(opts: WebsiteOptions): Promise<{ url: string; close
         const created = await eve.sessions.create({ message: text });
         const result = await created.delivery.result();
         conv.state = created.session.state;
-        return read(conv, result);
+        return await read(conv, created.session, result);
       }
       const session = eve.sessions.attach(conv.state.sessionId, conv.state);
       const result = await (await session.send(text)).result();
       conv.state = session.state;
-      return read(conv, result);
+      return await read(conv, session, result);
     } catch (error) {
       const turn = ended(conv, error);
       if (turn !== undefined) return turn;
@@ -131,7 +146,7 @@ export function startWebsite(opts: WebsiteOptions): Promise<{ url: string; close
     try {
       const result = await (await session.respond(conv.waiting.map((w) => ({ interactionId: w.interactionId, optionId: approve ? "approve" : "deny" })))).result();
       conv.state = session.state;
-      return read(conv, result);
+      return await read(conv, session, result);
     } catch (error) {
       const turn = ended(conv, error);
       if (turn !== undefined) return turn;
@@ -173,6 +188,18 @@ export function startWebsite(opts: WebsiteOptions): Promise<{ url: string; close
       return send(res, 200, { ok: true }, { "set-cookie": `${COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0` });
     }
     if (conv === undefined) return send(res, 401, { error: "Sign in first." });
+
+    // The assistant's own list of changes. This server adds who may manage them; the browser cannot ask for it.
+    if (path === "/changes") {
+      const manage = opts.managers?.includes(conv.person) === true;
+      const { receipt, outcome } = req.method === "POST" ? await body(req) : {};
+      const answered = await fetch(`${opts.assistantUrl}/eve/v1/nate/changes${typeof receipt === "string" ? `/${encodeURIComponent(receipt)}` : ""}`, {
+        method: req.method,
+        headers: { authorization: `Bearer ${mintToken(opts.secret, opts.assistant, conv.person, manage)}`, "content-type": "application/json" },
+        ...(req.method === "POST" ? { body: JSON.stringify({ outcome }) } : {}),
+      });
+      return send(res, answered.status, { ...(await answered.json() as object), manage });
+    }
 
     if (req.method === "POST" && path === "/message") {
       const { text } = await body(req);
@@ -230,7 +257,7 @@ const PAGE = `<!doctype html>
   <div id="log" aria-live="polite"></div>
   <div id="confirm" hidden>
     <p>The assistant asks you to confirm this change. Nothing has been changed yet:</p>
-    <pre id="change"></pre>
+    <div id="change"></div>
     <button id="yes" type="button">Confirm</button>
     <button id="no" type="button">Cancel</button>
   </div>
@@ -238,6 +265,8 @@ const PAGE = `<!doctype html>
     <input id="text" autocomplete="off" placeholder="Ask about counts, or about a price" size="50">
     <button type="submit">Send</button>
   </form>
+  <p><button id="changes-button" type="button">Changes made here</button></p>
+  <ul id="changes"></ul>
   <p><button id="new" type="button">Start a new conversation</button> <button id="out" type="button">Sign out</button></p>
 </section>
 
@@ -260,7 +289,38 @@ async function call(path, body) {
 function showSignedIn(on) {
   $("signin").hidden = on;
   $("chat").hidden = !on;
-  if (!on) { $("log").replaceChildren(); $("confirm").hidden = true; }
+  if (!on) { $("log").replaceChildren(); $("changes").replaceChildren(); $("confirm").hidden = true; }
+}
+const line = (tag, text) => { const el = document.createElement(tag); el.textContent = text; return el; };
+/** Your own layout. Show every change and every value sent, always as text. */
+function drawCard(card) {
+  const box = document.createElement("div");
+  box.append(line("p", card.title));
+  if (card.changedSinceAsked) box.append(line("strong", "This changed after you were last asked. Please read it again."));
+  if (card.record) box.append(line("h3", card.record));
+  const shown = (value) => value === null ? "nothing" : value;
+  for (const c of card.changes) box.append(line("p", c.label + ": " + shown(c.now) + (c.after === undefined ? "" : " → " + shown(c.after))));
+  for (const s of card.sends) box.append(line("p", s.name + ": " + shown(s.value)));
+  return box;
+}
+const ENDED = { done: "Done", not_done: "Not done", unknown: "Not sure. Check the shop system" };
+function drawChanges(data) {
+  $("changes").replaceChildren(...data.changes.map((c) => {
+    const item = line("li", new Date(c.at).toLocaleString() + " · " + (c.personName || c.person) + " · " + (c.title || c.action) + " · " + ENDED[c.outcome]);
+    if (c.outcome === "unknown" && data.manage) for (const [outcome, label] of [["happened", "It happened"], ["did_not_happen", "It did not"]]) {
+      const button = line("button", label);
+      button.type = "button";
+      button.addEventListener("click", async () => { const r = await call("/changes", { receipt: c.receipt, outcome }); if (!showProblem(r)) loadChanges(); });
+      item.append(" ", button);
+    }
+    return item;
+  }));
+  if (data.changes.length === 0) $("changes").replaceChildren(line("li", "None yet."));
+}
+async function loadChanges() {
+  const response = await fetch("/changes");
+  const data = await response.json();
+  if (!showProblem({ status: response.status, data })) drawChanges(data);
 }
 function showTurn(turn) {
   if (turn.status === "access-changed") {
@@ -272,7 +332,7 @@ function showTurn(turn) {
   if (turn.error) setStatus(turn.error);
   const waiting = turn.status === "awaiting-confirmation";
   $("confirm").hidden = !waiting;
-  $("change").textContent = waiting ? turn.confirm.join("\\n\\n") : "";
+  $("change").replaceChildren(...(waiting ? turn.confirm.map((text, i) => turn.cards[i] ? drawCard(turn.cards[i]) : line("pre", text)) : []));
 }
 function showProblem(result) {
   if (result.status === 401 || result.status === 403) { showSignedIn(false); setStatus(result.data.error || "Sign in first."); return true; }
@@ -319,6 +379,7 @@ async function answer(approve) {
   setStatus(approve ? "Confirmed." : "Cancelled. Nothing was changed.");
   showTurn(result.data);
 }
+$("changes-button").onclick = loadChanges;
 $("new").onclick = async () => {
   await call("/sign-out");
   showSignedIn(false);
@@ -345,6 +406,7 @@ if (import.meta.main) {
   const site = await startWebsite({
     assistantUrl: env.ASSISTANT_URL!, assistant: env.ASSISTANT!, secret: env.NATE_WEB_SECRET!, peopleFile: env.PEOPLE_FILE!,
     port: Number(env.PORT ?? 8080),
+    managers: (env.MANAGERS ?? "").split(",").filter((id) => id !== ""),
   });
   console.log(`Website example on ${site.url}`);
 }

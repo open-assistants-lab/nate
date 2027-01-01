@@ -45,7 +45,7 @@ before(async () => {
   const dir = join(root, ".nate/build/stock_checker");
   await generateEveApp(await loadProject(root), "stock_checker", dir, { linkModules: true });
   app = await startApp({ dir, root, assistant: "stock_checker", dataDir: join(root, ".nate/data/stock_checker") });
-  site = await startWebsite({ assistantUrl: app.url, assistant: "stock_checker", secret: app.secret, peopleFile: join(root, "people.yaml") });
+  site = await startWebsite({ assistantUrl: app.url, assistant: "stock_checker", secret: app.secret, peopleFile: join(root, "people.yaml"), managers: ["olive"] });
 });
 
 after(async () => {
@@ -85,6 +85,7 @@ test("a change waits for confirmation with its exact values, and Confirm makes i
   const asked = await say(cookie, price({ siteId: "north", itemId: "sourdough", price: 8.5 }));
   assert.equal(asked.body.status, "awaiting-confirmation");
   assert.match(String((asked.body.confirm as string[])[0]), /north[\s\S]*sourdough[\s\S]*8\.5/);
+  assert.deepEqual((asked.body.cards as { sends: unknown }[])[0]!.sends, [{ name: "siteId", value: "north" }, { name: "itemId", value: "sourdough" }, { name: "price", value: "8.5" }]);
   assert.deepEqual(writes(), [], "nothing is changed before Confirm");
   const done = await confirm(cookie, true);
   assert.equal(done.body.status, "completed");
@@ -142,3 +143,19 @@ test("requests from another website are refused before anyone is signed in", asy
     assert.equal(await signIn({ "content-type": "application/json", origin: "https://evil.example" }), 403);
     assert.equal(await signIn({ "content-type": "application/json", origin: own.url }), 200);
   });
+
+test("a manager sees everyone's changes and settles an uncertain one; the browser cannot claim to be a manager", async () => {
+  const maria = await signIn("maria"), olive = await signIn("olive");
+  api.nextWrite = "apply-then-drop";
+  await say(maria, price({ siteId: "north", itemId: "sourdough", price: 7 }));
+  await confirm(maria, true);
+  const hers = await http("GET", "/changes", undefined, maria);
+  const change = (hers.body.changes as { receipt: string; outcome: string }[])[0]!;
+  assert.equal(change.outcome, "unknown");
+  assert.equal(hers.body.manage, false);
+  assert.equal((await http("POST", "/changes", { receipt: change.receipt, outcome: "happened", manage: true }, maria)).status, 403);
+  const all = await http("GET", "/changes", undefined, olive);
+  assert.ok((all.body.changes as { receipt: string }[]).some((c) => c.receipt === change.receipt));
+  assert.equal((await http("POST", "/changes", { receipt: change.receipt, outcome: "happened" }, olive)).status, 200);
+  assert.equal((await http("GET", "/changes")).status, 401);
+});

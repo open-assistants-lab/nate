@@ -5,7 +5,7 @@ About ten minutes, on made-up data. You need Node 24 or later, and Docker only f
 Install Nate from the package you were given, then check it:
 
 ```bash
-npm install -g ./open-assistants-lab-nate-0.1.2.tgz
+npm install -g ./open-assistants-lab-nate-0.1.3.tgz
 nate --version
 NATE_HOME=$(npm root -g)/@open-assistants-lab/nate
 ```

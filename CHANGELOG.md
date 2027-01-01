@@ -2,6 +2,17 @@
 
 Versions of the Nate toolkit. `nate release` numbers a business project, which is a different thing. Anything that changes what people are asked, what is sent or what is recorded is listed under **Behaves differently**.
 
+## 0.1.3 — not yet released
+
+Mostly from what someone building on 0.1.1 had to work around.
+
+- **Confirmations also arrive as data,** so an app can lay them out without taking text apart. The text is unchanged. See `docs/guides/website.md`.
+- **Your app can list changes:** who, what, when and how it ended. People get their own; someone your app allows to manage gets everyone's.
+- **An uncertain change can be settled from your app,** by someone it allows, and no longer only on the server.
+- `nate check` no longer warns that a lookup reaches the model when the assistant does not offer it.
+- The example website shows all three.
+- The front page is for people who want to use Nate. Research moved to `docs/README.md`.
+
 ## 0.1.2 — 2 January 2027
 
 From trying a real model on a made-up stocktake approval, set up from `nate connect`'s own suggestion.

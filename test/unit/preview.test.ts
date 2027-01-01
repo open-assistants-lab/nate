@@ -294,3 +294,24 @@ test("nothing is concluded when the record already had those values, or cannot b
   await shown("shop.set_price", { itemId: "sour", price: 8 });
   assert.doesNotMatch(JSON.stringify(await confirm("shop.set_price", { itemId: "sour", price: 8 })), /The record/);
 });
+
+test("the same question comes as data: nothing is null, text is not quoted, and every value is there", async () => {
+  const card = async (id: string, input: unknown, call: string) => (await ask(id, input, call) as { card: unknown }).card;
+  assert.deepEqual(await card("hub.set_shops", { loginId: "7f3a", shopIds: ["c41e", "9be0"] }, "d1"), {
+    action: "hub.set_shops", title: "Change shop access", record: "Maria Lopez, maria@harbour.example", changedSinceAsked: false,
+    changes: [{ label: "Shops", now: null, after: "North, East" }], sends: [{ name: "loginId", value: "7f3a" }],
+  });
+  records["/prices/sour"] = { itemName: 'The "big" one → 2', price: "(none)" };
+  assert.deepEqual(await card("shop.set_price", { itemId: "sour", price: 9, note: "a\u202eb" }, "d2"), {
+    action: "shop.set_price", title: "Change a price", record: 'The "big" one → 2', changedSinceAsked: false,
+    changes: [{ label: "Price", now: "(none)", after: "9" }], sends: [{ name: "itemId", value: "sour" }, { name: "note", value: "a\\u{202e}b" }],
+  });
+  assert.deepEqual((await card("salon.cancel_booking", { ref: "B1" }, "d3") as { changes: unknown }).changes, [{ label: "Status", now: "booked", after: "cancelled" }]);
+});
+
+test("the data says when the record changed since they were asked", async () => {
+  await shown("shop.set_price", { itemId: "sour", price: 9 });
+  records["/prices/sour"] = { itemName: "Sourdough", price: 12 };
+  await confirm("shop.set_price", { itemId: "sour", price: 9 });
+  assert.equal((await ask("shop.set_price", { itemId: "sour", price: 9 }, "c2") as { card: { changedSinceAsked: boolean } }).card.changedSinceAsked, true);
+});

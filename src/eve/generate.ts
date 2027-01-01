@@ -90,6 +90,7 @@ export async function generateEveApp(project: Project, assistantId: string, dir:
   await put("agent/instructions.md", instructions(config, assistant.file.purpose, assistant.instructions));
   await put(`agent/agent${ext}`, `${note}import { defineAgent } from "eve";\nimport { model } from "./lib/model${ext}";\n\nexport default defineAgent({\n  model,\n  modelContextWindowTokens: ${project.nate.model.provider === "anthropic" ? "200_000" : "64_000"},\n  // Business actions only: no shell, files or web.\n  defaultTools: false,\n});\n`);
   await put(`agent/channels/eve${ext}`, `${imports("nateWebChannel")}\nexport default nateWebChannel(config);\n`);
+  await put(`agent/channels/nate${ext}`, `${imports("nateChangesChannel")}\nexport default nateChangesChannel(config);\n`);
   const telegram = assistant.file.channels.telegram;
   if (telegram) await put(`agent/channels/telegram${ext}`, `${imports("nateTelegramChannel")}\nexport default nateTelegramChannel(config, ${JSON.stringify(telegram.botUsername)});\n`);
   for (const action of config.actions) {

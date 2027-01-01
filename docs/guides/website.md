@@ -97,7 +97,26 @@ conversation.state = session.state;
 
 **Show a pending confirmation, and answer it.** When `result.status` is `awaiting-input`, `result.interactions` lists each change the assistant wants to make. `interaction.request.prompt` is the exact change: the action and every value it will send. Show all of it, escaped, with Confirm and Cancel buttons. Nothing has changed yet.
 
-It is plain text, one item to a line, so you can lay it out your own way. The first line is the action. With a [preview](confirming-changes.md), the next line says which record it is, if the definition names one, and then come lines such as `Price: 8 → 9`. Any value that contains a line break, a quote or an arrow is quoted, so splitting a line at its first `: ` and at ` → ` is safe. If the record changed after an earlier question, the second line is a `Note: ` that says so; make it stand out. Show a line you do not recognise as it is.
+**To lay it out yourself, use the data.** The same question arrives in the conversation as a `data.emitted` event of kind `nate.confirmation`, whose `id` is `interaction.call.callId`:
+
+```js
+for await (const event of session.stream({ startIndex: 0, follow: false })) {
+  if (event.type === "data.emitted" && event.data.kind === "nate.confirmation") cards.set(event.data.id, event.data.value);
+}
+```
+
+```json
+{
+  "callId": "…", "action": "shop.set_price", "title": "Change the selling price of an item at one site",
+  "record": "Sourdough, North Street", "changedSinceAsked": false,
+  "changes": [{ "label": "Price", "now": "8", "after": "9" }],
+  "sends": [{ "name": "siteId", "value": "north" }, { "name": "itemId", "value": "sourdough" }]
+}
+```
+
+Values are text, and `null` means nothing is there. Show every entry in `changes` and `sends`, always as text and never as HTML. `after` is missing when that value is only for information. When `changedSinceAsked` is true, they said yes a moment ago and the record had changed, so make that stand out. If the event is missing, show the prompt.
+
+The prompt is plain text, one item to a line, so you can lay it out your own way. The first line is the action. With a [preview](confirming-changes.md), the next line says which record it is, if the definition names one, and then come lines such as `Price: 8 → 9`. Any value that contains a line break, a quote or an arrow is quoted, so splitting a line at its first `: ` and at ` → ` is safe. If the record changed after an earlier question, the second line is a `Note: ` that says so; make it stand out. Show a line you do not recognise as it is.
 
 ```js
 // Confirm: approve. Cancel: deny. Both come from the same person's conversation.
@@ -119,6 +138,18 @@ Nate returns `{ status, ... }` from every action: `ok`, `denied`, `failed` or `u
 A person can confirm with your button, which sends the interaction's id and `optionId`, or by typing "yes" or "approve" on its own. With more than one change waiting, the typed word gets `422` with code `which_change` and a sentence to show them, and the questions stay open.
 
 Any other message sent while a question is open withdraws that question, and its button then does nothing. Either refuse new messages until it is answered, as the example does, or remove the button when you send one.
+
+## List changes, and settle an uncertain one
+
+With the same token, your server can list what was changed. Each person gets their own:
+
+`GET /eve/v1/nate/changes` returns `{ changes, total }`, newest first. Add `?open=1` for those nobody is sure about, and `limit` up to 200. Each has `receipt`, `at`, `person`, `personName` for a listed person, `action`, `title`, `scopes`, `reason`, `settledBy`, and an `outcome`: `done`, `not_done` or `unknown`. It never has the values that were sent.
+
+For someone your app allows to manage changes, add `manage: true` to the token's claims. They then get everyone's changes, and can settle an unknown one after checking the business system:
+
+`POST /eve/v1/nate/changes/<receipt>` with `{ "outcome": "happened" }` or `{ "outcome": "did_not_happen" }`. Settling sends nothing. It lets the change be asked for again. `403` means the token does not allow it, and `409` that it is not open.
+
+Your app decides who may manage, on its server. Never let the browser ask for it, and never hand it the token. A change that is being sent at that moment also shows as `unknown`; settling waits for it to finish.
 
 ## 5. When the assistant refuses: 401, 404, 409
 

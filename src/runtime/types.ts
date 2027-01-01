@@ -93,6 +93,20 @@ export interface PreviewNames {
   name: string;
 }
 
+/** A question to confirm, as data for an app that lays it out itself. Values are text to show, and null is nothing. */
+export interface Confirmation {
+  action: string;
+  title: string;
+  /** Which record, by name. Null when the definition names none. */
+  record: string | null;
+  /** They said yes a moment ago, and it was stopped because the record had changed. Make this stand out. */
+  changedSinceAsked: boolean;
+  /** `after` is there only for what this change replaces. */
+  changes: { label: string; now: string | null; after?: string | null }[];
+  /** Every other value that will be sent. Show these too. */
+  sends: { name: string; value: string | null }[];
+}
+
 export interface SystemPerson {
   header: string;
   /** Key into `Person.ids`. */
@@ -177,6 +191,8 @@ export interface Receipt {
   /** Hash of person-independent action + input, to recognise the same change. */
   inputHash: string;
   confirmed?: boolean;
+  /** For a settled unknown: who checked the business system. */
+  by?: string;
   /** Fingerprint of the preview the person was shown. */
   shown?: string;
   outcome?: "ok" | "failed" | "unknown" | "happened" | "did_not_happen";

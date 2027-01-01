@@ -1,15 +1,17 @@
 /** Copied into each generated Eve app, next to `runtime/`. Joins Eve's callbacks to the guard. */
 import { join } from "node:path";
 import { HttpError, UnauthenticatedError, extractBearerToken, type AuthFn } from "eve/channels/auth";
+import { GET, POST, defineChannel } from "eve/channels";
 import { defaultEveAuth, eveChannel } from "eve/channels/eve";
 import { defaultTelegramAuth, telegramChannel } from "eve/channels/telegram";
 import { defineState, type SessionAuthContext } from "eve/context";
+import { sessions } from "eve/server";
 import { defineTool } from "eve/tools";
 import type { ApprovalResponsePolicy } from "eve/tools/approval";
 import { generateText, type LanguageModel } from "ai";
 import {
-  ReceiptLog, accessFingerprint, createGuard, describeChange, headline, loadPeople, verifyWebToken,
-  personFor, type CodeContext, type CodeTool, type CompiledAction, type CompiledAssistant, type Guard, type People, type Person,
+  ReceiptLog, accessFingerprint, changesIn, createGuard, describeChange, headline, inputsCard, loadPeople, verifyWebClaims, verifyWebToken,
+  personFor, type CodeContext, type CodeTool, type CompiledAction, type CompiledAssistant, type Confirmation, type Guard, type People, type Person,
 } from "../runtime/index.ts";
 
 /** Telegram's own limit is 4096. Nobody checks a confirmation longer than this. */
@@ -165,15 +167,19 @@ export function nateTool(config: CompiledAssistant, actionId: string) {
           return "not-applicable" as const;
         }
         if (decision.decision === "allow") return "not-applicable" as const;
+        let card: Confirmation | undefined = action.preview === undefined ? inputsCard(action, toolInput) : undefined;
         let text = action.preview === undefined ? describeInputs(action, toolInput) : shownText.get()[callId];
         // Eve asks again after the person answers. What they saw stays; the guard checks the record before sending.
         if (text === undefined) {
           const preview = await guardFor(config).preview({ personId: who.id, actionId, input: toolInput, session: session.id, call: callId });
           if (preview.status === "refused") return { type: "denied" as const, reason: preview.reason };
           text = preview.text;
+          card = preview.card;
           shownText.update((all) => Object.fromEntries([...Object.entries(all), [callId, preview.text]].slice(-MAX_SHOWN)));
         }
         if (text.length > MAX_PROMPT) return { type: "denied" as const, reason: "This change is too large to confirm safely. Split it up." };
+        // The same question as data, for an app that lays it out itself. The text says it all, so this may fail.
+        if (card !== undefined) await sessions.emitData(session.id, "nate.confirmation", { callId, ...card }, { id: callId }).catch((error: unknown) => console.error("[nate] The confirmation was sent as text only.", error));
         waiting.set(`${session.id}/${callId}`, { session: session.id, principal: session.auth.current?.principalId ?? "", call: callId });
         return "user-approval" as const;
       },
@@ -240,6 +246,55 @@ export function nateWebChannel(config: CompiledAssistant) {
       if (person === undefined) throw new HttpError(403, { code: "forbidden", message: ACCESS_CHANGED });
       return { auth: caller, message: answer.text, clientContext: [turnContext(config, person), ...pageContext(ctx.eve.clientContext)] };
     },
+  });
+}
+
+const MAX_LISTED = 200;
+const reply = (status: number, body: object) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
+
+/** For the business's own app: what was changed, and a way to settle a change nobody is sure about. */
+export function nateChangesChannel(config: CompiledAssistant) {
+  const caller = async (request: Request) => {
+    const claims = verifyWebClaims(extractBearerToken(request.headers.get("authorization")) ?? undefined, { assistant: config.assistant, secret: process.env.NATE_WEB_SECRET });
+    const everyone = await people();
+    const person = personFor(everyone, claims?.person);
+    return claims === undefined || person === undefined ? undefined : { person, manage: claims.manage, everyone };
+  };
+  const signIn = () => reply(401, { code: "unauthorized", message: "Sign in again." });
+  return defineChannel({
+    routes: [
+      GET("/eve/v1/nate/changes", async (request) => {
+        const who = await caller(request);
+        if (who === undefined) return signIn();
+        const query = new URL(request.url).searchParams;
+        const limit = Math.min(Math.max(1, Math.trunc(Number(query.get("limit") ?? 50)) || 50), MAX_LISTED);
+        const all = changesIn(await new ReceiptLog(join(requiredEnv("NATE_DATA_DIR"), "receipts.jsonl")).all())
+          .filter((change) => (who.manage || change.person === who.person.id) && (query.get("open") !== "1" || change.outcome === "unknown"));
+        const changes = all.slice(0, limit).map((change) => {
+          const person = personFor(who.everyone, change.person);
+          const title = config.actions.find((action) => action.id === change.action)?.description;
+          return { ...change, ...(person === undefined || person.signedInFrom !== undefined ? {} : { personName: person.name }), ...(title === undefined ? {} : { title }) };
+        });
+        return reply(200, { changes, total: all.length });
+      }),
+      POST("/eve/v1/nate/changes/:receipt", async (request, { params }) => {
+        const who = await caller(request);
+        if (who === undefined) return signIn();
+        if (!who.manage) return reply(403, { code: "forbidden", message: "Only someone the app allows to manage changes can settle one." });
+        const body = await request.json().catch(() => undefined) as { outcome?: unknown } | null | undefined;
+        const outcome = body?.outcome;
+        if (outcome !== "happened" && outcome !== "did_not_happen") return reply(400, { code: "invalid", message: "Check the business system, then send outcome: happened or did_not_happen." });
+        const receipt = String(params.receipt);
+        // One still being sent is waited for, and then is no longer open.
+        try {
+          await guardFor(config).resolve(receipt, outcome, who.person.id);
+        } catch (error) {
+          if (error instanceof Error && error.name === "NotOpenError") return reply(409, { code: "not_open", message: "That change is not waiting to be settled." });
+          throw error;
+        }
+        return reply(200, { receipt, outcome: outcome === "happened" ? "done" : "not_done", settledBy: who.person.id });
+      }),
+    ],
   });
 }
 

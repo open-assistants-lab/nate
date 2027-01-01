@@ -5,7 +5,7 @@ import { NOT_FOUND, filterResponse, valueAt } from "./filter.ts";
 import { personFor } from "./people.ts";
 import { buildPreview, type Preview } from "./preview.ts";
 import { inputHash, openUnknowns, type ReceiptLog } from "./receipts.ts";
-import type { ActionResult, CompiledAction, CompiledAssistant, Decision, People, Receipt } from "./types.ts";
+import type { ActionResult, CompiledAction, CompiledAssistant, Confirmation, Decision, People, Receipt } from "./types.ts";
 
 const ACCESS_UNREADABLE = "Access rules could not be read.";
 /** Only said when the reply's `response.success` field confirmed the change. */
@@ -19,6 +19,11 @@ const NOW_NEW = " The record now shows the new values, so it was probably made. 
 const NOW_NOT = " The record does not show the new values at the moment. It may still change, so a person must check.";
 const LOOK_AGAIN = "Note: this changed after you were last asked. Please read it again.";
 const NOT_SHOWN = "This change was not shown to the person in full, so nothing was sent. Ask again.";
+
+/** Known by its name: Eve can load this file twice, and then two classes of the same name differ. */
+export class NotOpenError extends Error {
+  override name = "NotOpenError";
+}
 
 type Allowed = Extract<Decision, { decision: "allow" | "confirm" }>;
 
@@ -59,10 +64,10 @@ export interface Guard {
   /** Decides without sending anything or writing a receipt. */
   decide(personId: string | undefined, actionId: string, input: unknown): Promise<Decision>;
   /** Looks up what a change would do, for the person who must confirm it. Only for an action with a preview. */
-  preview(request: Omit<RunRequest, "confirmed">): Promise<{ status: "ready"; text: string } | { status: "refused"; reason: string }>;
+  preview(request: Omit<RunRequest, "confirmed">): Promise<{ status: "ready"; text: string; card: Confirmation } | { status: "refused"; reason: string }>;
   /** Decides again from scratch, then calls the business system and records every step. */
   run(request: RunRequest): Promise<ActionResult>;
-  /** Closes an open unknown change as happened or did not happen. */
+  /** Closes an open unknown change as happened or did not happen. Throws `NotOpenError` when it is not open. */
   resolve(receiptId: string, outcome: "happened" | "did_not_happen", by: string): Promise<void>;
 }
 
@@ -155,7 +160,7 @@ export function createGuard(opts: GuardOptions): Guard {
         return { status: "refused", reason: "The question could not be recorded, so nobody was asked. Check the receipts file." };
       }
       const [first = "", ...rest] = preview.text.split("\n");
-      return { status: "ready", text: changed ? [first, LOOK_AGAIN, ...rest].join("\n") : preview.text };
+      return { status: "ready", text: changed ? [first, LOOK_AGAIN, ...rest].join("\n") : preview.text, card: { ...preview.card, changedSinceAsked: changed } };
     },
 
     async run(request) {
@@ -167,12 +172,13 @@ export function createGuard(opts: GuardOptions): Guard {
     async resolve(id, outcome, by) {
       await exclusive(async () => {
         const open = openUnknowns(await receipts.all()).find((receipt) => receipt.id === id);
-        if (open === undefined) throw new Error(`Receipt ${id} is not an open unknown change, so there is nothing to resolve.`);
+        if (open === undefined) throw new NotOpenError(`Receipt ${id} is not an open unknown change, so there is nothing to resolve.`);
         await receipts.append({
           ...open,
           at: now().toISOString(),
           phase: "resolved",
           outcome,
+          by,
           reason: `Resolved as ${outcome} by ${by}.`,
         });
       });

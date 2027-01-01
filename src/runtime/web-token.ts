@@ -14,11 +14,11 @@ function requireSecret(secret: string | undefined): string {
 }
 
 /** Called by the host application, on its server, after it has signed the person in. */
-export function mintWebToken(opts: { person: string; from?: string; assistant: string; secret: string; lifetimeS?: number; now?: Date }): string {
+export function mintWebToken(opts: { person: string; from?: string; assistant: string; secret: string; manage?: boolean; lifetimeS?: number; now?: Date }): string {
   const secret = requireSecret(opts.secret);
   const iat = Math.floor((opts.now ?? new Date()).getTime() / 1000);
   const exp = iat + Math.min(opts.lifetimeS ?? 600, MAX_LIFETIME_S);
-  const text = `${b64(JSON.stringify({ alg: "HS256", typ: "JWT" }))}.${b64(JSON.stringify({ sub: opts.person, aud: opts.assistant, ...(opts.from === undefined ? {} : { from: opts.from }), iat, exp }))}`;
+  const text = `${b64(JSON.stringify({ alg: "HS256", typ: "JWT" }))}.${b64(JSON.stringify({ sub: opts.person, aud: opts.assistant, ...(opts.from === undefined ? {} : { from: opts.from }), ...(opts.manage === true ? { manage: true } : {}), iat, exp }))}`;
   return `${text}.${sign(text, secret).toString("base64url")}`;
 }
 
@@ -27,6 +27,11 @@ export function mintWebToken(opts: { person: string; from?: string; assistant: s
  * the host application's own id, and is returned as `hub:123` so it can never be mistaken for a listed person.
  */
 export function verifyWebToken(token: string | undefined, opts: { assistant: string; secret: string | undefined; now?: Date }): string | undefined {
+  return verifyWebClaims(token, opts)?.person;
+}
+
+/** `manage`: the host application says this person may see everyone's changes and settle an uncertain one. */
+export function verifyWebClaims(token: string | undefined, opts: { assistant: string; secret: string | undefined; now?: Date }): { person: string; manage: boolean } | undefined {
   const secret = requireSecret(opts.secret);
   const parts = token?.split(".") ?? [];
   if (parts.length !== 3) return undefined;
@@ -42,8 +47,9 @@ export function verifyWebToken(token: string | undefined, opts: { assistant: str
     if (header.alg !== "HS256" || aud !== opts.assistant || typeof sub !== "string" || sub === "") return undefined;
     if (typeof iat !== "number" || typeof exp !== "number") return undefined;
     if (iat > now + CLOCK_SKEW_S || exp <= now || exp - iat > MAX_LIFETIME_S) return undefined;
-    if (from === undefined) return sub.includes(":") ? undefined : sub;
-    return typeof from === "string" && /^[a-z][a-z0-9_]*$/.test(from) ? signedInId(from, sub) : undefined;
+    const manage = claims.manage === true;
+    if (from === undefined) return sub.includes(":") ? undefined : { person: sub, manage };
+    return typeof from === "string" && /^[a-z][a-z0-9_]*$/.test(from) ? { person: signedInId(from, sub), manage } : undefined;
   } catch {
     return undefined;
   }

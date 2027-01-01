@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
 import { canonicalJson } from "./canonical.ts";
-import type { CompiledAction, CompiledPreview, PreviewNames } from "./types.ts";
+import type { CompiledAction, CompiledPreview, Confirmation, PreviewNames } from "./types.ts";
 
 type Row = Record<string, unknown>;
 
 /** What the person is shown, a fingerprint of it that changes when the record does, and whether the record already holds the new values. */
-export type Preview = { ok: true; text: string; shown: string; done?: boolean } | { ok: false; reason: string };
+export type Preview = { ok: true; text: string; card: Confirmation; shown: string; done?: boolean } | { ok: false; reason: string };
 
 /** Reads through the guard, as the same person. Gives the record, or the rows of a list. */
 export type LookUp = (actionId: string, input: Row) => Promise<{ ok: true; data: unknown } | { ok: false; reason: string }>;
@@ -18,7 +18,21 @@ export function visible(value: unknown): string {
   const plain = typeof value === "string" && value !== "" && value.trim() === value
     && !/[\p{C}\p{Zl}\p{Zp}"→]/u.test(value) && value !== NOTHING && !value.endsWith(SAME);
   if (plain) return value;
-  return JSON.stringify(value).replace(/[\p{C}\p{Zl}\p{Zp}]/gu, (c) => `\\u{${c.codePointAt(0)!.toString(16)}}`);
+  return escaped(JSON.stringify(value));
+}
+
+const escaped = (text: string): string => text.replace(/[\p{C}\p{Zl}\p{Zp}]/gu, (c) => `\\u{${c.codePointAt(0)!.toString(16)}}`);
+
+/** A value on its own, where nothing beside it could be mistaken for it, so it needs no quotes. */
+const asData = (value: unknown, names?: Names): string | null => {
+  const { text } = list(value, names);
+  return text === NOTHING && isNothing(value) ? null : names === undefined && typeof value === "string" ? escaped(value) : text;
+};
+
+/** The inputs as they are, for a change with no preview. */
+export function inputsCard(action: CompiledAction, input: unknown, leaveOut: ReadonlySet<string> = new Set()): Confirmation {
+  const sends = Object.entries((input ?? {}) as Row).filter(([name]) => !leaveOut.has(name)).map(([name, value]) => ({ name, value: asData(value) }));
+  return { action: action.id, title: action.description, record: null, changedSinceAsked: false, changes: [], sends };
 }
 
 /** Every value that will be sent, so the person confirms the change and not a summary of it. */
@@ -42,6 +56,7 @@ export async function buildPreview(action: CompiledAction, preview: CompiledPrev
   const lines: string[] = [];
   const now: unknown[] = [];
   const reached: boolean[] = [];
+  const cards: Confirmation["changes"] = [];
   for (const change of preview.changes) {
     now.push(record[change.now]);
     let names: Names | undefined;
@@ -54,11 +69,13 @@ export async function buildPreview(action: CompiledAction, preview: CompiledPrev
     const changes = change.becomes !== undefined || (change.after !== undefined && given(input, change.after) !== undefined);
     if (!changes) {
       lines.push(`${change.label}: ${before.text}`);
+      cards.push({ label: change.label, now: asData(record[change.now], names) });
       continue;
     }
     reached.push(sameValue(record[change.now], change.becomes ?? given(input, change.after!)));
     const next = list(change.becomes ?? given(input, change.after!), names);
     if (next.unnamed) return { ok: false, reason: `${change.label} names something ${action.system} does not list.` };
+    cards.push({ label: change.label, now: asData(record[change.now], names), after: asData(change.becomes ?? given(input, change.after!), names) });
     lines.push(before.text === next.text ? `${change.label}: ${before.text} ${SAME}` : `${change.label}: ${before.text} → ${next.text}`);
   }
 
@@ -69,8 +86,10 @@ export async function buildPreview(action: CompiledAction, preview: CompiledPrev
     ...lines,
     ...describeChange(action, input, covered),
   ].join("\n");
+  const named = title.map((value) => asData(value)).filter((value) => value !== null);
+  const card: Confirmation = { ...inputsCard(action, input, covered), record: named.length === 0 ? null : named.join(", "), changes: cards };
   // The values as they came too: "8" and 8 read the same but are not the same record.
-  return { ok: true, text, shown: createHash("sha256").update(canonicalJson({ text, title, now })).digest("hex"), ...(reached.length === 0 ? {} : { done: reached.every(Boolean) }) };
+  return { ok: true, text, card, shown: createHash("sha256").update(canonicalJson({ text, title, now })).digest("hex"), ...(reached.length === 0 ? {} : { done: reached.every(Boolean) }) };
 }
 
 /** A list of ids is the same in any order. */
@@ -128,10 +147,12 @@ function list(value: unknown, names?: Names): { text: string; unnamed: boolean }
     if (names !== undefined && name === undefined) unnamed = true;
     return name ?? (many ? visibleItem(item) : visible(item));
   };
-  if (value === undefined || value === null || value === "" || (Array.isArray(value) && value.length === 0)) return { text: NOTHING, unnamed };
+  if (isNothing(value)) return { text: NOTHING, unnamed };
   const text = Array.isArray(value) ? value.map((item) => one(item, true)).join(", ") : one(value, false);
   return { text, unnamed };
 }
+
+const isNothing = (value: unknown): boolean => value === undefined || value === null || value === "" || (Array.isArray(value) && value.length === 0);
 
 /** Inside a list, a comma would look like two items. */
 const visibleItem = (value: unknown): string => (typeof value === "string" && value.includes(",") ? JSON.stringify(visible(value)) : visible(value));

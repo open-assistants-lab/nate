@@ -37,7 +37,7 @@ export async function checkProject(root: string, env: Record<string, string | un
   if (project !== undefined) {
     const compiled = compileAssistants(root, project, findings);
     checkSecrets(project, env, findings);
-    checkActions(project, people, findings);
+    checkActions(project, people, compiled, findings);
     if (people !== undefined) {
       checkPeople(project, people, compiled, findings);
       checkSignedIn(project, people, compiled, findings);
@@ -119,7 +119,8 @@ function warnIfUnset(name: string, where: string, needed: string, env: Record<st
 }
 
 /** Actions defined in systems/ that nobody may use, and reads that would show more than they need to. */
-function checkActions(project: Project, people: People | undefined, findings: Finding[]): void {
+function checkActions(project: Project, people: People | undefined, compiled: Map<string, CompiledAction>, findings: Finding[]): void {
+  const offered = new Set(Object.values(project.assistants).flatMap((assistant) => assistant.file.actions));
   const granted = new Set<string>();
   for (const person of Object.values(people ?? {})) {
     for (const grant of person.grants) granted.add(grant.action);
@@ -145,7 +146,8 @@ function checkActions(project: Project, people: People | undefined, findings: Fi
           hint: `Grant it: nate allow <person> ${id} --scope <scope>. Or remove the action.`,
         });
       }
-      if (definition.effect === "read" && definition.response?.fields === undefined) {
+      // A lookup only Nate or the engineer's own tool uses is never shown to the model.
+      if (definition.effect === "read" && definition.response?.fields === undefined && (offered.has(id) || !compiled.has(id))) {
         findings.push({
           level: "warning",
           where,
