@@ -2,7 +2,7 @@
 
 Versions of the Nate toolkit. `nate release` numbers a business project, which is a different thing. Anything that changes what people are asked, what is sent or what is recorded is listed under **Behaves differently**.
 
-## 0.1.2 — not yet released
+## 0.1.2 — 2 January 2027
 
 From trying a real model on a made-up stocktake approval, set up from `nate connect`'s own suggestion.
 
