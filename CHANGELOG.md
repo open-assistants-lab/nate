@@ -2,7 +2,7 @@
 
 Versions of the Nate toolkit. `nate release` numbers a business project, which is a different thing. Anything that changes what people are asked, what is sent or what is recorded is listed under **Behaves differently**.
 
-## 0.1.1 — not yet released
+## 0.1.1 — 1 January 2027
 
 - **People see what a change will do.** Name a lookup the system already has, and the confirmation shows the record by name, with each value now and after. Nothing about a system is built into Nate. See `docs/guides/confirming-changes.md`.
 - **Nate looks again just before sending.** If the record changed after it was shown, nothing is sent. A small gap remains that only the business system can close.
