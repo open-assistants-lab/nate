@@ -180,14 +180,25 @@ test("Telegram: a change is confirmed with a button, by the person who asked", a
   const id = sent.findIndex((s) => s.body === prompt) + 1;
   const buttons = (prompt.reply_markup as { inline_keyboard: { text: string; callback_data: string }[][] }).inline_keyboard.flat();
   const press = (from: number) => update(from, { callback_query: { id: `q${from}`, from: { id: from, is_bot: false, first_name: "T" }, data: buttons.find((b) => b.text === "Approve")!.callback_data, message: { message_id: id, date: 1, chat: { id: 1001, type: "private" }, text: String(prompt.text) } } });
-  sent.length = id;
-  await text(1001, "Approve");
-  await until(() => messages().slice(1).find((m) => /press its button/i.test(String(m.text))));
-  assert.deepEqual(writes(), []);
   await press(1002);
   await new Promise((r) => setTimeout(r, 1000));
   assert.deepEqual(writes(), []);
   await press(1001);
   await until(() => writes()[0]);
   assert.equal(writes().length, 1);
+});
+
+test("Telegram: typing approve confirms the one change shown; with two waiting it asks which", async () => {
+  const waiting = () => messages().filter((m) => m.reply_markup !== undefined).length;
+  await text(1001, price({ siteId: "north", itemId: "rye", price: 4 }));
+  await until(() => waiting() || undefined);
+  await text(1001, "Approve");
+  await until(() => writes()[0]);
+  assert.equal(writes().length, 1);
+  sent.length = 0; api.requests.length = 0;
+  await text(1001, `${price({ siteId: "north", itemId: "rye", price: 5 })}\n${price({ siteId: "north", itemId: "bun", price: 2 })}`);
+  await until(() => (waiting() === 2 ? true : undefined));
+  await text(1001, "approve");
+  await until(() => messages().find((m) => /More than one change is waiting/.test(String(m.text))));
+  assert.deepEqual(writes(), []);
 });

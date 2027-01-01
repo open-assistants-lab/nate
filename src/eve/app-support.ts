@@ -108,26 +108,35 @@ export function describeChange(action: CompiledAction, input: unknown): string {
   return [`${action.description} (${action.id})`, ...lines].join("\n");
 }
 
-/** Marks a turn that came from words in the chat. A button press never passes through onMessage, so it has no mark. */
-const TYPED = "nateTyped";
+/** A change shown to a person and not answered yet. */
+interface Waiting { session: string; principal: string; call: string }
 
-/** The word Eve would take as the button. On its own it says nothing else, so the person is told what to do instead. */
-const isTypedApproval = (text: string | undefined): boolean => text?.trim().toLowerCase() === "approve";
-const PRESS_THE_BUTTON = "To confirm a change, press its button. Typing \"approve\" does not count. If you meant something else, please use a few more words.";
+/** Eve can load this module in more than one bundle, and they must all see the same list. */
+const waiting = (((globalThis as unknown as Record<symbol, unknown>)[Symbol.for("nate.waiting")] ??= new Map<string, Waiting>()) as Map<string, Waiting>);
+const settled = (session: string, call: string) => waiting.delete(`${session}/${call}`);
+
+const WHICH_CHANGE = "More than one change is waiting. Please use the button under the one you mean.";
 
 /**
- * Only the person who asked can answer, and only a button can say yes: Eve would otherwise take the typed word
- * "approve" as the button. Typing "deny" is allowed, because stopping is always safe.
+ * Eve takes the word "approve" as a yes to the first open question. That is a clear answer to one change, but not
+ * to one of several. Any other message withdraws the questions, so they stop waiting.
  */
-export const onlyTheirPress: ApprovalResponsePolicy = ({ request, response }) => {
+function isUnclearYes(text: unknown, mine: (change: Waiting) => boolean): boolean {
+  const open = [...waiting].filter(([, change]) => mine(change));
+  const word = typeof text === "string" ? text.trim().toLowerCase() : "";
+  if (word === "approve") return open.length > 1;
+  if (word !== "deny") for (const [key] of open) waiting.delete(key);
+  return false;
+}
+
+/** Only the person who asked can answer. How they do it, by button or in words, is up to the channel. */
+export const onlyWhoAsked: ApprovalResponsePolicy = ({ request, response, session }) => {
   const asked = request.principal;
   const answers = response.principal;
   const same = asked !== null && asked.principalId === answers.principalId && asked.principalType === answers.principalType
     && asked.authenticator === answers.authenticator && asked.issuer === answers.issuer;
   if (!same) return { status: "rejected", reason: "Only the person who asked can answer this." };
-  if (response.decision === "approve" && answers.attributes[TYPED] !== undefined) {
-    return { status: "rejected", reason: "Press the button to confirm. Typing it does not count." };
-  }
+  settled(session.id, request.callId);
   return { status: "allowed" };
 };
 
@@ -143,9 +152,9 @@ export function nateTool(config: CompiledAssistant, actionId: string) {
       additionalProperties: false,
     },
     approval: {
-      response: onlyTheirPress,
+      response: onlyWhoAsked,
       prompt: ({ input }) => describeChange(action, input),
-      request: async ({ session, toolInput }) => {
+      request: async ({ session, toolInput, callId }) => {
         const who = await currentPerson(session.auth.current);
         if (who.changed) return { type: "denied" as const, reason: ACCESS_CHANGED };
         const decision = await guardFor(config).decide(who.id, actionId, toolInput);
@@ -157,10 +166,12 @@ export function nateTool(config: CompiledAssistant, actionId: string) {
         if (describeChange(action, toolInput).length > MAX_PROMPT) {
           return { type: "denied" as const, reason: "This change is too large to confirm safely. Split it up." };
         }
+        waiting.set(`${session.id}/${callId}`, { session: session.id, principal: session.auth.current?.principalId ?? "", call: callId });
         return "user-approval" as const;
       },
     },
     async execute(input, ctx) {
+      settled(ctx.session.id, ctx.callId);
       const who = await currentPerson(ctx.session.auth.current);
       if (who.changed) return { status: "denied" as const, reason: ACCESS_CHANGED };
       return guardFor(config).run({
@@ -214,11 +225,14 @@ export function nateWebChannel(config: CompiledAssistant) {
     auth: [auth],
     uploadPolicy: "disabled",
     async onMessage(ctx, message) {
-      if (typeof message === "string" && isTypedApproval(message)) throw new HttpError(422, { code: "press_the_button", message: PRESS_THE_BUTTON });
+      const { sessionId } = ctx.eve;
+      if (sessionId !== undefined && isUnclearYes(message, (change) => change.session === sessionId)) {
+        throw new HttpError(422, { code: "which_change", message: WHICH_CHANGE });
+      }
       const caller = defaultEveAuth(ctx);
       const person = personFor(await people(), String(caller?.attributes.natePerson));
       if (person === undefined) throw new HttpError(403, { code: "forbidden", message: ACCESS_CHANGED });
-      return { auth: caller === null ? null : { ...caller, attributes: { ...caller.attributes, [TYPED]: "1" } }, clientContext: [turnContext(config, person), ...pageContext(ctx.eve.clientContext)] };
+      return { auth: caller, clientContext: [turnContext(config, person), ...pageContext(ctx.eve.clientContext)] };
     },
   });
 }
@@ -240,13 +254,13 @@ export function nateTelegramChannel(config: CompiledAssistant, botUsername: stri
         }
         return null;
       }
-      if (isTypedApproval(message.text)) {
-        await ctx.telegram.sendMessage(PRESS_THE_BUTTON);
-        return null;
-      }
       const auth = defaultTelegramAuth(message);
       if (auth === null) return null;
-      return { auth: { ...auth, attributes: { ...auth.attributes, ...identity(person), [TYPED]: "1" } }, context: [turnContext(config, person)] };
+      if (isUnclearYes(message.text, (change) => change.principal === auth.principalId)) {
+        await ctx.telegram.sendMessage(WHICH_CHANGE);
+        return null;
+      }
+      return { auth: { ...auth, attributes: { ...auth.attributes, ...identity(person) } }, context: [turnContext(config, person)] };
     },
     async sessionKey({ defaultKey, message }) {
       const person = await find(message.from?.id);

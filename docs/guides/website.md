@@ -114,7 +114,7 @@ The raw routes are `POST /eve/v1/session` (create, with `message`), `POST /eve/v
 
 Nate returns `{ status, ... }` from every action: `ok`, `denied`, `failed` or `unknown`. All four arrive as a *completed* call, so read `output.status` before showing a tick. Show `denied` and `failed` as not done, and `unknown` as "needs checking".
 
-Only the button confirms a change: send the answer with the interaction's id and `optionId`. The word "approve" typed on its own gets `422` with code `press_the_button` and a sentence to show the person. The question stays open, so keep its button on the page.
+A person can confirm with your button, which sends the interaction's id and `optionId`, or by typing "approve" on its own. With more than one change waiting, the typed word gets `422` with code `which_change` and a sentence to show them, and the questions stay open.
 
 Any other message sent while a question is open withdraws that question, and its button then does nothing. Either refuse new messages until it is answered, as the example does, or remove the button when you send one.
 

@@ -155,7 +155,14 @@ These are separate from the work above, but the first two matter before any real
 Reviewed against Nate and Eve 1.29.0 on 1 January 2027. Where this differs from the text above, this wins.
 
 - **R-C's first check is done.** Eve does not put the confirmation's text in the model's messages. It does keep it in the conversation's stored events, which the person's own client can read. So previews need a stated storage time and a way to remove them.
-- **R-E's typing rule ships in 0.1.0.** Eve took the typed word "approve" as the button. Nate now refuses it.
+- **R-E is about a clear yes, not about a button (owner, 1 January 2027).** What must hold on every channel:
+  1. The person saw the exact change.
+  2. It is the person who asked. Nobody, and no text in a file, tool result or model message, says yes for them.
+  3. It is a clear yes to that one change. With several waiting, ask which.
+  4. It happens once, while they still have access and the preview is still valid.
+
+  A button, a typed "approve", or later a spoken yes are all fine when these hold. 0.1.0 does this for buttons and "approve". Consider "yes", which today withdraws the question, when the wording gets clearer here.
+- **Nate draws nothing.** It sends the preview, the choices and the outcome as data (R-H). The app or channel decides how they look. See [interfaces](roadmap.md#interfaces).
 - **Two kinds of preview.** A system that has a preview action gives the strong kind, with `version`. Most outside systems have none, so Nate can also build one from a named lookup. That kind shows names and current values but cannot promise the record stayed the same: read again just before sending, refuse if it differs, and say in the guide that a small gap remains.
 - **Keep what was shown.** Nate decides again after the press and after a restart. Both must use the stored preview, its `version` and expiry, tied to that call and person. Never fetch a new one silently.
 - **Read-back goes to the person, not the model.** R-C and R-F conflict otherwise. The model hears only whether it matched.

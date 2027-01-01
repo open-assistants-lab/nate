@@ -18,12 +18,13 @@ const require = createRequire(import.meta.url);
 function modelSource(model: NateFile["model"]): string {
   const q = JSON.stringify;
   if (model.provider === "mock") {
-    // For tests only: `call:<tool> <json>` calls a tool, and the reply repeats what the model could see.
+    // For tests only: each line `call:<tool> <json>` calls a tool, and the reply repeats what the model could see.
     return `import { mockModel } from "eve/evals";
 const model = mockModel(({ lastUserMessage, messages, toolResults }) => {
-  const calls = messages.filter((m) => m.role === "user" && m.text.startsWith("call:")).length;
-  const match = /^call:(\\S+)\\s+(.*)$/s.exec(lastUserMessage ?? "");
-  if (match && toolResults.length < calls) return { toolCalls: [{ name: match[1], input: JSON.parse(match[2]) }] };
+  const callsIn = (text) => text.split("\\n").map((line) => /^call:(\\S+)\\s+(.*)$/.exec(line)).filter((found) => found !== null);
+  const asked = messages.filter((m) => m.role === "user").flatMap((m) => callsIn(m.text)).length;
+  const now = callsIn(lastUserMessage ?? "");
+  if (now.length > 0 && toolResults.length < asked) return { toolCalls: now.map(([, name, input]) => ({ name, input: JSON.parse(input) })) };
   return JSON.stringify({ seen: toolResults.map((r) => r.output) });
 });`;
   }

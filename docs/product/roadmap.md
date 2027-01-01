@@ -14,11 +14,19 @@ No release dates are committed. Each stage should demonstrate a user outcome bef
 
 | Version | Outcome |
 |---|---|
-| 0.1.0 | A numbered private package that installs and works on a clean machine, and only a button confirms a change. [Readiness](0.1.0-release-readiness.md) |
+| 0.1.0 | A numbered private package that installs and works on a clean machine, and a change needs a clear yes from the person who asked. [Readiness](0.1.0-release-readiness.md) |
 | 0.2.0 | A person confirms one change they can understand. [Requirements](confirmed-changes.md) |
 | 0.3.0 | Connect more systems without changing Nate: standard sign-in first, then MCP servers |
 
 Reporting rules computed in code wait until real use shows the model needs them. Each version is tested on made-up systems that differ from one another.
+
+## Interfaces
+
+**Recommended 1 January 2027, for the owner to confirm.** Nate has no interface for staff. It sends structured data: answers, rows with their coverage, a change to confirm, and what happened. The business's app, Telegram or another channel draws it, so it looks like the app people already use.
+
+- **Generated screens belong to the app.** An app may let the model arrange tables and charts from a fixed set of its own components, as an action that Nate calls like any other. Nate does not choose or require a format such as A2UI, and its data should map to one easily.
+- **A confirmation is never generated.** Its words and values come from the business system or the exact input, in a layout the app controls.
+- The example website shows one way to draw it. It is an example, not a product.
 
 ## Specialist delivery milestones
 

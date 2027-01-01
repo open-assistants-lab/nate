@@ -1,4 +1,4 @@
-/** Only the person's own press confirms a change. Words in the chat never do. */
+/** The person who asked sees the exact change and clearly agrees to that one. How they say so is up to the channel. */
 import assert from "node:assert/strict";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
@@ -22,38 +22,85 @@ before(async () => {
 after(async () => { await app?.stop(); await api?.close(); if (root) await rm(root, { recursive: true, force: true }); });
 
 const sent = () => api.requests.filter((r) => r.method !== "GET").length;
-async function ask(person = "maria") {
+const SOURDOUGH = 'call:shop_set_price {"siteId":"north","itemId":"sourdough","price":9}';
+const CROISSANT = 'call:shop_set_price {"siteId":"north","itemId":"croissant","price":5}';
+const PRESS = { signal: AbortSignal.timeout(60_000) };
+async function ask(message = SOURDOUGH, person = "maria") {
   api.requests.length = 0;
   const client = new Client({ baseUrl: app.url, headers: () => ({ authorization: `Bearer ${mintWebToken({ person, assistant: app.assistant, secret: app.secret })}` }) });
-  const { session, delivery } = await client.sessions.create({ message: 'call:shop_set_price {"siteId":"north","itemId":"sourdough","price":9}' });
+  const { session, delivery } = await client.sessions.create({ message });
   const result = await delivery.result();
   assert.equal(result.status, "awaiting-input");
-  return { session, id: (result.interactions[0] as { interactionId: string }).interactionId };
+  const ids = (result.interactions as readonly { interactionId: string; request: { prompt: string } }[]);
+  const press = async (id: string, optionId = "approve") => (await session.respond([{ interactionId: id, optionId }])).result(PRESS);
+  const say = async (words: string) => (await session.send(words)).result(PRESS);
+  return { session, ids, press, say };
 }
 
-for (const words of ["approve", "Approve", " APPROVE ", "yes", "ok do it"]) {
-  test(`typing ${JSON.stringify(words)} sends nothing`, async () => {
-    const { session } = await ask();
-    const reply = await session.send(words).then((d) => d.result({ signal: AbortSignal.timeout(10_000) }), (error: Error) => error.message);
-    assert.equal(sent(), 0);
-    if (/approve/i.test(words)) assert.match(String(reply), /press its button/, "the person is told what to do");
+for (const words of ["approve", "Approve", " APPROVE "]) {
+  test(`typing ${JSON.stringify(words)} confirms the one change that was shown, once`, async () => {
+    const { ids, press, say } = await ask();
+    assert.match(ids[0]!.request.prompt, /sourdough[\s\S]*9/);
+    await say(words);
+    assert.equal(sent(), 1);
+    await press(ids[0]!.interactionId).catch(() => undefined);
+    assert.equal(sent(), 1);
   });
 }
 
-test("after typing, the button still works if the question is open, and works once", async () => {
-  const { session, id } = await ask();
-  await assert.rejects(session.send("approve"), /press its button/);
-  const press = async () => (await session.respond([{ interactionId: id, optionId: "approve" }])).result({ signal: AbortSignal.timeout(10_000) });
-  await press();
-  await press().catch(() => undefined);
+test("pressing the button confirms it too", async () => {
+  const { ids, press } = await ask();
+  await press(ids[0]!.interactionId);
   assert.equal(sent(), 1);
 });
 
-test("typing deny, or pressing it, sends nothing", async () => {
-  const typed = await ask();
-  await (await typed.session.send("deny")).result({ signal: AbortSignal.timeout(10_000) });
+for (const words of ["approve, and what about harbour?", "don't approve", "ok do it"]) {
+  test(`${JSON.stringify(words)} is not a clear yes to this change, so nothing is sent`, async () => {
+    const { say } = await ask();
+    await say(words);
+    assert.equal(sent(), 0);
+  });
+}
+
+test("with two changes waiting, a typed approve asks which one, and each button still works", async () => {
+  const { ids, press, say } = await ask(`${SOURDOUGH}\n${CROISSANT}`);
+  assert.equal(ids.length, 2);
+  await assert.rejects(say("approve"), /More than one change is waiting/);
   assert.equal(sent(), 0);
-  const pressed = await ask();
-  await (await pressed.session.respond([{ interactionId: pressed.id, optionId: "deny" }])).result();
+  const croissant = ids.find((i) => /croissant/.test(i.request.prompt))!;
+  await press(croissant.interactionId);
+  const sourdough = ids.find((i) => i !== croissant)!;
+  await press(sourdough.interactionId, "deny");
+  assert.deepEqual(api.requests.filter((r) => r.method !== "GET").map((r) => r.path), ["/sites/north/prices/croissant"]);
+});
+
+test("once only one of the two is left, typing approve is clear again", async () => {
+  const { ids, press, say } = await ask(`${SOURDOUGH}\n${CROISSANT}`);
+  await press(ids[0]!.interactionId, "deny");
+  await say("approve");
+  assert.equal(sent(), 1);
+});
+
+test("a change left behind by a new question does not count as waiting", async () => {
+  const { say } = await ask(`${SOURDOUGH}\n${CROISSANT}`);
+  await say("never mind");
+  assert.equal((await say('call:shop_set_price {"siteId":"north","itemId":"rye","price":4}')).status, "awaiting-input");
+  await say("approve");
+  assert.deepEqual(api.requests.filter((r) => r.method !== "GET").map((r) => r.path), ["/sites/north/prices/rye"]);
+});
+
+test("someone else cannot say yes for them, in words or by button", async () => {
+  const { session, ids } = await ask();
+  const olive = new Client({ baseUrl: app.url, headers: () => ({ authorization: `Bearer ${mintWebToken({ person: "olive", assistant: app.assistant, secret: app.secret })}` }) }).sessions.attach(session.state!.sessionId!);
+  await assert.rejects(olive.send("approve"));
+  await assert.rejects(olive.respond([{ interactionId: ids[0]!.interactionId, optionId: "approve" }]));
+  assert.equal(sent(), 0);
+});
+
+test("typing deny, or pressing it, sends nothing", async () => {
+  await (await ask()).say("deny");
+  assert.equal(sent(), 0);
+  const { ids, press } = await ask();
+  await press(ids[0]!.interactionId, "deny");
   assert.equal(sent(), 0);
 });
