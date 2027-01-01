@@ -306,6 +306,9 @@ test("the same question comes as data: nothing is null, text is not quoted, and 
     action: "shop.set_price", title: "Change a price", record: 'The "big" one → 2', changedSinceAsked: false,
     changes: [{ label: "Price", now: "(none)", after: "9" }], sends: [{ name: "itemId", value: "sour" }, { name: "note", value: "a\\u{202e}b" }],
   });
+  records["/logins/7f3a"] = { name: "Lopez, Maria", email: "m@x.example", shopIds: [] };
+  assert.equal((await card("hub.set_shops", { loginId: "7f3a", shopIds: ["c41e"] }, "d4") as { record: string }).record, '"Lopez, Maria", m@x.example');
+  assert.deepEqual((await card("shop.set_price", { itemId: "sour", price: 9, note: "" }, "d5") as { sends: unknown[] }).sends[1], { name: "note", value: '""' }, "sending empty text is not sending nothing");
   assert.deepEqual((await card("salon.cancel_booking", { ref: "B1" }, "d3") as { changes: unknown }).changes, [{ label: "Status", now: "booked", after: "cancelled" }]);
 });
 

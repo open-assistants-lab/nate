@@ -50,7 +50,7 @@ acme/
 16. **Everyone the business's app signs in can be let in without listing them,** but only to systems that are told who is asking and decide for themselves. Such a person is always `hub:<id>`, which no listed name can be, and a listed person whose app id is recorded keeps exactly their own access. `nate check` names anyone listed without one.
 17. **The engineer's own tools are trusted code.** Nate checks who may use one, its inputs, and every business call it makes, as the same person. A change inside one needs a `direct` grant, because nobody can be asked. If a tool stops after making a change, the run is `unknown` and waits for a person. Nate does not check what else the code does.
 18. **A yes covers what was shown.** With a `preview`, Nate reads the record as the same person, shows it now and after, and reads it again just before sending. A difference in anything shown stops the change. It knows only "a record with fields": names, labels and lookups come from the definition. Receipts keep a fingerprint of what was shown, which is also what survives a restart. After a lost reply it looks once more and reports what the record shows, without closing the change.
-19. **The app decides who manages changes.** Its server signs `manage: true` into the token. Without it, a person lists only their own changes and settles none. Lists hold no values, and settling never sends anything.
+19. **The app decides who manages changes.** Its server signs `manage: true` into the token. Without it, a person lists only their own changes and settles none. Of what was sent, lists hold only the scope, and settling never sends anything.
 
 ## Parts
 

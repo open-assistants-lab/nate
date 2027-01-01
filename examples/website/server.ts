@@ -193,12 +193,17 @@ export function startWebsite(opts: WebsiteOptions): Promise<{ url: string; close
     if (path === "/changes") {
       const manage = opts.managers?.includes(conv.person) === true;
       const { receipt, outcome } = req.method === "POST" ? await body(req) : {};
-      const answered = await fetch(`${opts.assistantUrl}/eve/v1/nate/changes${typeof receipt === "string" ? `/${encodeURIComponent(receipt)}` : ""}`, {
+      // What the browser sent goes into an address, so only a receipt is let through.
+      if (req.method === "POST" && (typeof receipt !== "string" || !/^[0-9a-f]{16}$/.test(receipt))) return send(res, 400, { error: "That is not a change." });
+      const answered = await fetch(`${opts.assistantUrl}/eve/v1/nate/changes${req.method === "POST" ? `/${receipt}` : ""}`, {
         method: req.method,
         headers: { authorization: `Bearer ${mintToken(opts.secret, opts.assistant, conv.person, manage)}`, "content-type": "application/json" },
         ...(req.method === "POST" ? { body: JSON.stringify({ outcome }) } : {}),
       });
-      return send(res, answered.status, { ...(await answered.json() as object), manage });
+      const said = await answered.json().catch(() => ({})) as { message?: string };
+      // Only the assistant's own sentence goes on, so an error cannot show the browser an internal address.
+      if (!answered.ok) return send(res, answered.status, { error: "code" in said && said.message ? said.message : "The list of changes is not available." });
+      return send(res, 200, { ...said, manage });
     }
 
     if (req.method === "POST" && path === "/message") {

@@ -143,7 +143,7 @@ Any other message sent while a question is open withdraws that question, and its
 
 With the same token, your server can list what was changed. Each person gets their own:
 
-`GET /eve/v1/nate/changes` returns `{ changes, total }`, newest first. Add `?open=1` for those nobody is sure about, and `limit` up to 200. Each has `receipt`, `at`, `person`, `personName` for a listed person, `action`, `title`, `scopes`, `reason`, `settledBy`, and an `outcome`: `done`, `not_done` or `unknown`. It never has the values that were sent.
+`GET /eve/v1/nate/changes` returns `{ changes, total }`, newest first. Add `?open=1` (or `true`) for those nobody is sure about, and `limit` up to 200. Each has `receipt`, `at`, `person`, `personName` for a listed person, `action`, `title`, `scopes`, `reason`, `settledBy`, and an `outcome`: `done`, `not_done` or `unknown`. Of what was sent, it has only the scope, such as the site.
 
 For someone your app allows to manage changes, add `manage: true` to the token's claims. They then get everyone's changes, and can settle an unknown one after checking the business system:
 

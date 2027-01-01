@@ -31,7 +31,7 @@ const asData = (value: unknown, names?: Names): string | null => {
 
 /** The inputs as they are, for a change with no preview. */
 export function inputsCard(action: CompiledAction, input: unknown, leaveOut: ReadonlySet<string> = new Set()): Confirmation {
-  const sends = Object.entries((input ?? {}) as Row).filter(([name]) => !leaveOut.has(name)).map(([name, value]) => ({ name, value: asData(value) }));
+  const sends = Object.entries((input ?? {}) as Row).filter(([name]) => !leaveOut.has(name)).map(([name, value]) => ({ name, value: value === "" || (Array.isArray(value) && value.length === 0) ? JSON.stringify(value) : asData(value) }));
   return { action: action.id, title: action.description, record: null, changedSinceAsked: false, changes: [], sends };
 }
 
@@ -87,7 +87,7 @@ export async function buildPreview(action: CompiledAction, preview: CompiledPrev
     ...describeChange(action, input, covered),
   ].join("\n");
   const named = title.map((value) => asData(value)).filter((value) => value !== null);
-  const card: Confirmation = { ...inputsCard(action, input, covered), record: named.length === 0 ? null : named.join(", "), changes: cards };
+  const card: Confirmation = { ...inputsCard(action, input, covered), record: named.length === 0 ? null : named.length === 1 ? named[0]! : title.filter((value) => !isNothing(value)).map((value) => (typeof value === "string" && value.includes(",") ? JSON.stringify(asData(value)) : asData(value))).join(", "), changes: cards };
   // The values as they came too: "8" and 8 read the same but are not the same record.
   return { ok: true, text, card, shown: createHash("sha256").update(canonicalJson({ text, title, now })).digest("hex"), ...(reached.length === 0 ? {} : { done: reached.every(Boolean) }) };
 }

@@ -269,7 +269,7 @@ export function nateChangesChannel(config: CompiledAssistant) {
         const query = new URL(request.url).searchParams;
         const limit = Math.min(Math.max(1, Math.trunc(Number(query.get("limit") ?? 50)) || 50), MAX_LISTED);
         const all = changesIn(await new ReceiptLog(join(requiredEnv("NATE_DATA_DIR"), "receipts.jsonl")).all())
-          .filter((change) => (who.manage || change.person === who.person.id) && (query.get("open") !== "1" || change.outcome === "unknown"));
+          .filter((change) => (who.manage || change.person === who.person.id) && (!["1", "true"].includes(query.get("open") ?? "") || change.outcome === "unknown"));
         const changes = all.slice(0, limit).map((change) => {
           const person = personFor(who.everyone, change.person);
           const title = config.actions.find((action) => action.id === change.action)?.description;

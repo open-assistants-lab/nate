@@ -11,6 +11,7 @@ Mostly from what someone building on 0.1.1 had to work around.
 - **An uncertain change can be settled from your app,** by someone it allows, and no longer only on the server.
 - `nate check` no longer warns that a lookup reaches the model when the assistant does not offer it.
 - The example website shows all three.
+- **Behaves differently:** a settled receipt now also has `by`, the person who settled it. Older versions ignore it.
 - The front page is for people who want to use Nate. Research moved to `docs/README.md`.
 
 ## 0.1.2 — 2 January 2027

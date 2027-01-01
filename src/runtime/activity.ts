@@ -1,6 +1,6 @@
 import type { Receipt } from "./types.ts";
 
-/** One change, as the business's own app can list it. It never holds the values that were sent. */
+/** One change, as the business's own app can list it. Of what was sent it holds only the scope, such as the site. */
 export interface ChangeRecord {
   receipt: string;
   at: string;

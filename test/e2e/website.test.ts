@@ -154,6 +154,11 @@ test("a manager sees everyone's changes and settles an uncertain one; the browse
   assert.equal(change.outcome, "unknown");
   assert.equal(hers.body.manage, false);
   assert.equal((await http("POST", "/changes", { receipt: change.receipt, outcome: "happened", manage: true }, maria)).status, 403);
+  for (const receipt of ["..", "../../session", "", 7, null]) {
+    const odd = await http("POST", "/changes", { receipt, outcome: "happened" }, olive);
+    assert.equal(odd.status, 400);
+    assert.doesNotMatch(odd.text, /eve|127\.0\.0\.1:/);
+  }
   const all = await http("GET", "/changes", undefined, olive);
   assert.ok((all.body.changes as { receipt: string }[]).some((c) => c.receipt === change.receipt));
   assert.equal((await http("POST", "/changes", { receipt: change.receipt, outcome: "happened" }, olive)).status, 200);
