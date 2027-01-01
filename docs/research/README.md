@@ -1,11 +1,13 @@
 # Nate research index
 
-**Updated 31 December 2026 UTC · Discovery and trial studies.** Each dated note records its method, evidence, limitations, conclusions and open questions. Vendor documentation is evidence of documented behaviour, not evidence of successful operation here. Older notes preserve candidates that later drafts narrow. Numbers in individual study titles refer to their series, not release order.
+**Updated 1 January 2027 UTC · Discovery and trial studies.** Each dated note records its method, evidence, limitations, conclusions and open questions. Vendor documentation is evidence of documented behaviour, not evidence of successful operation here. Older notes preserve candidates that later drafts narrow. Numbers in individual study titles refer to their series, not release order.
 
 Return to the [peer review brief](../../PEER_REVIEW.md) or [validation plan](../product/validation-plan.md).
 
 ## Latest comparisons
 
+- [Noodle and Nate](2027-01-01-noodle.md) — inspectable task briefs, skill-triggered proposals, supervision before effects and safe recovery.
+- [Pi Roam and Nate](2027-01-01-pi-roam-and-nate.md) — review of `1faab20`, partial writes, replay, tool discovery and approval handoffs.
 - [Parallel and Great Expectations](2026-12-31-evidence-and-validation.md) — which claims survive missing, stale or duplicated records?
 - [Seven automation tools](2026-12-31-agent-native-automation.md) — OpenCLI, Apify, Stagehand, agent-browser, Browser Use, Skyvern and Crawlee.
 
